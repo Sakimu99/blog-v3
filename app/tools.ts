@@ -7,6 +7,12 @@ interface ToolItem {
 
 const tools: ToolItem[] = [
 	{
+		title: 'API 中转站',
+		description: 'OpenAI / Claude 等模型 API 中转入口，主站 apis.kg，备用入口 usa.sakana.im，按需切换线路。',
+		link: 'https://apis.kg',
+		icon: 'https://apis.kg/favicon.ico',
+	},
+	{
 		title: 'Nuxt',
 		description: 'Nuxt 官方网站与完整文档，适合查框架能力与实践方案。',
 		link: 'https://nuxt.com/',

@@ -101,6 +101,7 @@ export default defineAppConfig({
 				{ icon: 'tabler:files', text: '文章', url: '/' },
 				{ icon: 'tabler:link', text: '友链', url: '/link' },
 				{ icon: 'tabler:tool', text: '工具', url: '/tools' },
+				{ icon: 'tabler:api', text: '中转站', url: 'https://apis.kg' },
 				{ icon: 'tabler:archive', text: '归档', url: '/archive' },
 				{ icon: 'tabler:chart-bar', text: '统计', url: 'https://cloud.umami.is/share/iANVto3uvxSxlGG1' },
 				{ icon: 'tabler:heart-handshake', text: '投喂', url: 'https://sakimu.com/donate/' },
