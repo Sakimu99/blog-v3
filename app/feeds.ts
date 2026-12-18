@@ -39,7 +39,7 @@ export default [
 				link: 'https://www.xiaolidev.com/',
 				feed: 'https://www.xiaolidev.com/rss.xml',
 				icon: 'https://www.xiaolidev.com/favicon.ico',
-				avatar: 'https://img.xiaolidev.com/b_ebef16bd5df9016c8b030733c307d528.webp',
+				avatar: 'https://oss.xiaolidev.com/p1.png',
 				archs: ['Astro', 'Cloudflare'],
 				date: '2026-11-11',
 			},
