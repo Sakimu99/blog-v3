@@ -11,7 +11,7 @@ const archIcons = {
 	'GitHub Pages': 'simple-icons:github',
 	'Golang': 'simple-icons:go',
 	'Gridea': 'tabler:square-rounded-letter-g-filled', // 不准确
-	'Halo': 'material-symbols:h-mobiledata-badge', // 不准确
+	'Halo': 'tabler:letter-h', // 不准确
 	'Hexo': 'simple-icons:hexo',
 	'HTML': 'simple-icons:html5',
 	'Hugo': 'simple-icons:hugo',
@@ -24,12 +24,12 @@ const archIcons = {
 	'PHP': 'simple-icons:php',
 	'Python': 'simple-icons:python',
 	'React': 'simple-icons:react',
-	'Typecho': 'icon-park-solid:align-text-left-one', // 不准确
+	'Typecho': 'tabler:align-left', // 不准确
 	'Valaxy': 'tabler:letter-v', // 不准确
 	'Vercel': 'simple-icons:vercel',
 	'VitePress': 'simple-icons:vitepress',
-	'Vue': 'uim:vuejs',
-	'VuePress': 'uim:vuejs',
+	'Vue': 'simple-icons:vuedotjs',
+	'VuePress': 'simple-icons:vuedotjs',
 	'WordPress': 'simple-icons:wordpress',
 	'Zeabur': 'tabler:square-letter-z-filled', // 不准确
 	'国内 CDN': 'tabler:cloud-data-connection',
@@ -46,8 +46,8 @@ export function getArchIcon(arch: Arch) {
 /** BlogTech Widget 构建平台图标映射 */
 // @keep-sorted
 export const ciIcons: Record<string, string> = {
-	'Cloudflare Pages': 'devicon:cloudflare',
-	'Cloudflare Workers': 'devicon:cloudflareworkers',
+	'Cloudflare Pages': 'simple-icons:cloudflare',
+	'Cloudflare Workers': 'simple-icons:cloudflareworkers',
 	'EdgeOne': 'https://edgeone.ai/favicon.ico',
 	'GitHub Actions': 'ri:github-fill',
 	'Netlify CI': 'catppuccin:netlify',
@@ -63,7 +63,7 @@ const mainDomainIcons: Record<string, string> = {
 	'github.io': 'ri:github-fill',
 	'google.cn': 'ri:google-fill',
 	'google.com': 'ri:google-fill',
-	'jd.com': 'arcticons:jd-sports',
+	'jd.com': 'tabler:shopping-bag',
 	'microsoft.com': 'ri:microsoft-fill',
 	'netlify.app': 'simple-icons:netlify',
 	'pages.dev': 'simple-icons:cloudflare',

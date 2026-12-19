@@ -7,7 +7,10 @@ import { pascalCase } from 'es-toolkit/string'
 import blogConfig from './blog.config'
 import packageJson from './package.json'
 import redirectList from './redirects.json'
+import { findLatestPublishedDate } from './scripts/framework/sitemap-lastmod'
 import { resolveShareImageUrl } from './shared/utils/share-image'
+
+const latestPostDate = findLatestPublishedDate(resolve('./content/posts'))
 
 function pluginPath(path: string) {
 	return pathToFileURL(resolve(`./remark-plugins/${path}.ts`)).href
@@ -205,6 +208,7 @@ ${packageJson.homepage}
 	},
 
 	icon: {
+		fallbackToApi: false,
 		customCollections: [
 			{ prefix: 'zi', dir: './app/assets/icons' },
 		],
@@ -229,6 +233,9 @@ ${packageJson.homepage}
 		skipInspections: [
 			'no-baseless',
 			'no-non-ascii-chars',
+			// 历史已发布文章含下划线（10002-ide_init_config_win / 10003-terminal_better_macos），
+			// 为保持外链与 Giscus 讨论映射稳定不改路径
+			'no-underscores',
 			'no-uppercase-chars',
 		],
 	},
@@ -264,5 +271,16 @@ ${packageJson.homepage}
 		name: blogConfig.title,
 		url: blogConfig.url,
 		defaultLocale: blogConfig.language,
+	},
+
+	sitemap: {
+		// 页面图片 URL 已在 HTML 中实体转义，自动抓取会被二次转义为 &amp;amp; 且混入第三方 favicon。
+		discoverImages: false,
+		urls: latestPostDate
+			? [
+					{ loc: '/', lastmod: latestPostDate },
+					{ loc: '/archive', lastmod: latestPostDate },
+				]
+			: [],
 	},
 })

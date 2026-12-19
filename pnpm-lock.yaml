@@ -123,6 +123,9 @@ catalogs:
     '@iconify-json/simple-icons':
       specifier: ^1.2.77
       version: 1.2.77
+    '@iconify-json/tabler':
+      specifier: ^1.2.53
+      version: 1.2.53
     '@nuxt/icon':
       specifier: ^2.2.1
       version: 2.2.1
@@ -324,6 +327,9 @@ importers:
       '@iconify-json/simple-icons':
         specifier: catalog:ui
         version: 1.2.77
+      '@iconify-json/tabler':
+        specifier: catalog:ui
+        version: 1.2.53
       '@nuxt/a11y':
         specifier: catalog:quality
         version: 1.0.0-alpha.1(magicast@0.5.2)(vite@7.3.2(@types/node@25.6.0)(jiti@2.6.1)(lightningcss@1.32.0)(sass-embedded@1.99.0)(sass@1.99.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.8.3))
@@ -1433,6 +1439,9 @@ packages:
 
   '@iconify-json/simple-icons@1.2.77':
     resolution: {integrity: sha512-oaENvo6C3BkAEWMlcQA3XemxU9v2SFOTlApSUCODAkIu1haeLCjzrmH3HgmGqjRnJjM+LevO8sA+MgdMHBFBDA==}
+
+  '@iconify-json/tabler@1.2.53':
+    resolution: {integrity: sha512-EJA1VCrZqZ7CLuijjhiqS+0gRwcywY/UtPm6lQ3gA+B9bvzHfNewtClPBMS1WXac8tLR79Dgiv2PsXyU6uAzUA==}
 
   '@iconify/collections@1.0.671':
     resolution: {integrity: sha512-+UO1BvRCf2zpuKg6REnJfgDjKvtMGjmTFKIZSRhOLK3A6sAFo1ZDB+AjDE1g0lzhKZ4KZsYM7b5tCHFFvalQQA==}
@@ -9735,6 +9744,10 @@ snapshots:
       '@iconify/types': 2.0.0
 
   '@iconify-json/simple-icons@1.2.77':
+    dependencies:
+      '@iconify/types': 2.0.0
+
+  '@iconify-json/tabler@1.2.53':
     dependencies:
       '@iconify/types': 2.0.0
 

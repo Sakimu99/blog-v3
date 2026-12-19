@@ -56,7 +56,7 @@ export default defineAppConfig({
 		copyright: `© ${new Date().getFullYear().toString()} ${blogConfig.author.name} `,
 		/** 侧边栏底部图标导航 */
 		iconNav: [
-			{ icon: 'tabler:home', text: '个人主页', url: blogConfig.author.homepage },
+			{ icon: 'tabler:home', text: '个人主页', url: '/' },
 			{ icon: 'ri:qq-line', text: '交流群: 1060233598', url: 'https://qm.qq.com/q/GR7uRvsCgo' },
 			{ icon: 'tabler:brand-github', text: 'GitHub: Sakimu99', url: 'https://github.com/Sakimu99' },
 			{ icon: 'tabler:rss', text: 'Atom订阅', url: '/atom.xml' },

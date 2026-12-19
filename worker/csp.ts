@@ -34,7 +34,6 @@ const policyDirectives: Record<string, string[]> = {
 		'https://cloud.umami.is',
 		'https://api-gateway.umami.dev',
 		'https://cloudflareinsights.com',
-		'https://api.iconify.design',
 	],
 	'frame-src': ['https://giscus.app'],
 	'worker-src': ['\'self\'', 'blob:'],
