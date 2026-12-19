@@ -16,15 +16,20 @@ const searchPreviewText = computed(() => debouncedSelection.value || searchStore
 />
 
 <!-- 不能用 Transition 实现弹出收起动画，因为半宽屏状态始终显示 -->
-<aside id="blog-sidebar" :class="{ show: layoutStore.state === 'sidebar' }">
+<aside id="blog-sidebar" aria-label="侧边栏" :class="{ show: layoutStore.state === 'sidebar' }">
 	<BlogHeader class="sidebar-header" to="/" />
 
-	<nav class="sidebar-nav scrollcheck-y">
-		<div class="search-btn sidebar-nav-item gradient-card" @click="layoutStore.toggle('search')">
+	<nav class="sidebar-nav scrollcheck-y" aria-label="主导航">
+		<button
+			type="button"
+			class="search-btn sidebar-nav-item gradient-card"
+			aria-label="站内搜索"
+			@click="layoutStore.toggle('search')"
+		>
 			<Icon name="tabler:search" />
 			<span class="nav-text">{{ searchPreviewText }}</span>
 			<Key class="keycut" code="K" cmd prevent @press="layoutStore.toggle('search')" />
-		</div>
+		</button>
 
 		<template v-for="(group, groupIndex) in appConfig.nav" :key="groupIndex">
 			<h3 v-if="group.title">
@@ -157,6 +162,7 @@ const searchPreviewText = computed(() => debouncedSelection.value || searchStore
 	width: 100%;
 	min-width: 0;
 	margin: 1rem 0;
+	text-align: start;
 	outline: 2px solid var(--c-border);
 	outline-offset: -2px;
 

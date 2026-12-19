@@ -15,9 +15,11 @@ const { transform } = useAvoidTransform(panelRef, avoidTargets)
 >
 	<button
 		v-if="asideWidgets.length"
+		type="button"
 		class="toggle-aside widescreen-only"
 		:class="{ active: layoutStore.state === 'aside' }"
 		aria-label="切换侧边栏"
+		:aria-expanded="layoutStore.state === 'aside'"
 		@click="layoutStore.toggle('aside')"
 	>
 		<Icon class="rtl-flip" name="tabler:align-right" />
@@ -25,9 +27,11 @@ const { transform } = useAvoidTransform(panelRef, avoidTargets)
 
 	<Icon v-show="false" name="tabler:layout-sidebar-filled" />
 	<button
+		type="button"
 		class="toggle-sidebar mobile-only"
 		:class="{ active: layoutStore.state === 'sidebar' }"
 		aria-label="切换菜单"
+		:aria-expanded="layoutStore.state === 'sidebar'"
 		@click="layoutStore.toggle('sidebar')"
 	>
 		<Icon class="rtl-flip" :name="layoutStore.state === 'sidebar' ? 'tabler:layout-sidebar-filled' : 'tabler:layout-sidebar'" />

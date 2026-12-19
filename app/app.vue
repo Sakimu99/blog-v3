@@ -1,4 +1,5 @@
 <template>
+<BlogSkipToContent />
 <NuxtLoadingIndicator />
 <NuxtRouteAnnouncer :style="{ position: 'absolute' }" />
 <div class="site-scene" aria-hidden="true">
@@ -8,7 +9,7 @@
 <div id="layout-shell">
 	<BlogSidebar />
 	<div id="content">
-		<main id="main-content">
+		<main id="main-content" tabindex="-1">
 			<NuxtPage />
 			<BlogFooter />
 		</main>

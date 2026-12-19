@@ -5,7 +5,7 @@ const appConfig = useAppConfig()
 <template>
 	<footer class="blog-footer">
 		<div class="footer-main reading-surface-soft">
-			<nav class="footer-nav">
+			<nav class="footer-nav" aria-label="页脚导航">
 				<div
 					v-for="(group, groupIndex) in appConfig.footer.nav"
 					:key="groupIndex"

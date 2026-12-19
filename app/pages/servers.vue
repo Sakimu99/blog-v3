@@ -248,7 +248,7 @@ function onDetailsToggle(event: Event) {
 
 <template>
 	<div class="mobile-only">
-		<BlogHeader to="/" tag="h1" />
+		<BlogHeader to="/" />
 	</div>
 
 	<section class="servers-page proper-height">

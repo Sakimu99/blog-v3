@@ -53,6 +53,20 @@
 	background-color: var(--c-primary-soft);
 }
 
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+[tabindex]:not(#main-content):focus-visible {
+	outline: 2px solid var(--c-primary);
+	outline-offset: 2px;
+}
+
+#main-content:focus {
+	outline: none;
+}
+
 a {
 	text-decoration: none;
 	color: currentcolor;

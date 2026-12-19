@@ -15,6 +15,7 @@ recommend: 100
 ::pic
 ---
 src: assets/blog_image/10003-01.png
+alt: macOS Oh My Posh 终端美化效果截图
 ---
 ::
 

@@ -14,7 +14,7 @@ const { widgets } = useWidgets(asideWidgets)
 
 <!-- 不能用 Transition 实现弹出收起动画，因为宽屏状态始终显示 -->
 <!-- 如果为空数组则隐藏 -->
-<aside v-if="asideWidgets?.length" id="blog-aside" :class="{ show: layoutStore.state === 'aside' }">
+<aside v-if="asideWidgets?.length" id="blog-aside" aria-label="辅助信息栏" :class="{ show: layoutStore.state === 'aside' }">
 	<TransitionGroup name="float-in">
 		<!-- 更换页面时相同 key 的组件不会更新 -->
 		<component :is="widget.comp" v-for="widget in widgets" :key="widget.name" />
