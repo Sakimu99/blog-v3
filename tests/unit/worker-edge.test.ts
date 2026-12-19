@@ -1,0 +1,152 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+vi.mock('cloudflare:sockets', () => ({
+	connect: vi.fn(),
+}))
+
+const {
+	default: worker,
+	createOriginRequest,
+	createSecureResponse,
+	getOriginFetchInit,
+	rewriteOriginLocation,
+} = await import('../../worker/index')
+
+const { handleProbeApi } = await import('../../worker/probes')
+
+const pagesOrigin = 'https://blog-v3-ac6.pages.dev'
+const siteOrigin = 'https://blog.sakimu.com'
+
+afterEach(() => {
+	vi.restoreAllMocks()
+})
+
+describe('worker origin proxy & caching', () => {
+	it('forwards conditional/range headers and strips unrelated headers', () => {
+		const req = new Request(`${siteOrigin}/assets/bg/yuki-1280.webp?v=1`, {
+			headers: {
+				'If-None-Match': '"etag-123"',
+				'If-Modified-Since': 'Sat, 19 Dec 2026 00:00:00 GMT',
+				'Range': 'bytes=0-1023',
+				'If-Range': '"etag-123"',
+				'Cookie': 'session=secret',
+				'Authorization': 'Bearer leaked',
+			},
+		})
+		const originReq = createOriginRequest(req, pagesOrigin)
+		expect(originReq.url).toBe(`${pagesOrigin}/assets/bg/yuki-1280.webp?v=1`)
+		expect(originReq.redirect).toBe('manual')
+		expect(originReq.headers.get('If-None-Match')).toBe('"etag-123"')
+		expect(originReq.headers.get('If-Modified-Since')).toBe('Sat, 19 Dec 2026 00:00:00 GMT')
+		expect(originReq.headers.get('Range')).toBe('bytes=0-1023')
+		expect(originReq.headers.get('If-Range')).toBe('"etag-123"')
+		expect(originReq.headers.get('Cookie')).toBeNull()
+		expect(originReq.headers.get('Authorization')).toBeNull()
+	})
+
+	it('rewrites Pages-origin redirect Location back to the public blog origin', () => {
+		expect(rewriteOriginLocation('https://blog-v3-ac6.pages.dev/archive', siteOrigin, pagesOrigin))
+			.toBe('https://blog.sakimu.com/archive')
+		expect(rewriteOriginLocation('https://blog-v3-ac6.pages.dev', siteOrigin, pagesOrigin))
+			.toBe('https://blog.sakimu.com/')
+		expect(rewriteOriginLocation('https://blog-v3-ac6.pages.dev?page=2', siteOrigin, pagesOrigin))
+			.toBe('https://blog.sakimu.com?page=2')
+		expect(rewriteOriginLocation('https://github.com/Sakimu99', siteOrigin, pagesOrigin))
+			.toBe('https://github.com/Sakimu99')
+		expect(rewriteOriginLocation('/relative', siteOrigin, pagesOrigin))
+			.toBe('/relative')
+	})
+
+	it('preserves 304/ETag/Cache-Control and only applies CSP to HTML responses', () => {
+		const notMod = createSecureResponse(new Response(null, {
+			status: 304,
+			headers: {
+				'ETag': '"abc"',
+				'Cache-Control': 'public, max-age=0, must-revalidate',
+			},
+		}), siteOrigin, pagesOrigin)
+		expect(notMod.status).toBe(304)
+		expect(notMod.headers.get('ETag')).toBe('"abc"')
+		expect(notMod.headers.get('Strict-Transport-Security')).toBe('max-age=31536000')
+		expect(notMod.headers.has('Content-Security-Policy-Report-Only')).toBe(false)
+
+		const redir = createSecureResponse(new Response(null, {
+			status: 308,
+			headers: { Location: `${pagesOrigin}/2026/post` },
+		}), siteOrigin, pagesOrigin)
+		expect(redir.headers.get('Location')).toBe(`${siteOrigin}/2026/post`)
+	})
+
+	it('applies edge caching to immutable static prefixes and no-store to /servers', () => {
+		const signal = AbortSignal.timeout(5000)
+		expect((getOriginFetchInit('/_nuxt/app.js', signal) as { cf?: { cacheEverything?: boolean } }).cf?.cacheEverything).toBe(true)
+		expect((getOriginFetchInit('/fonts/InterVariable-latin.woff2', signal) as { cf?: { cacheEverything?: boolean } }).cf?.cacheEverything).toBe(true)
+		expect((getOriginFetchInit('/assets/bg/yuki-1280.webp', signal) as { cf?: { cacheEverything?: boolean } }).cf?.cacheEverything).toBe(true)
+		expect(getOriginFetchInit('/servers', signal).cache).toBe('no-store')
+		expect(getOriginFetchInit('/', signal).cache).toBeUndefined()
+	})
+
+	it('returns 405 with Allow header, 504 on upstream timeout, and 502 on network error', async () => {
+		const env = { DB: {} as D1Database, PAGES_ORIGIN: pagesOrigin }
+
+		const res405 = await worker.fetch(new Request(`${siteOrigin}/`, { method: 'DELETE' }), env)
+		expect(res405.status).toBe(405)
+		expect(res405.headers.get('Allow')).toBe('GET, HEAD')
+		expect(res405.headers.get('Cache-Control')).toBe('no-store')
+		expect(res405.headers.get('X-Frame-Options')).toBe('DENY')
+
+		const timeoutErr = new Error('timed out')
+		timeoutErr.name = 'TimeoutError'
+		vi.spyOn(globalThis, 'fetch').mockRejectedValueOnce(timeoutErr)
+		const res504 = await worker.fetch(new Request(`${siteOrigin}/`), env)
+		expect(res504.status).toBe(504)
+		expect(res504.headers.get('Cache-Control')).toBe('no-store')
+
+		vi.spyOn(globalThis, 'fetch').mockRejectedValueOnce(new TypeError('network down'))
+		const res502 = await worker.fetch(new Request(`${siteOrigin}/`), env)
+		expect(res502.status).toBe(502)
+	})
+})
+
+describe('worker probe API hardening', () => {
+	it('handles HEAD /api/probes with a single liveness query and JSON Content-Type', async () => {
+		const queries: string[] = []
+		const fakeDb = {
+			prepare(sql: string) {
+				queries.push(sql)
+				return {
+					first: vi.fn().mockResolvedValue({ 1: 1 }),
+					bind: vi.fn().mockReturnThis(),
+					all: vi.fn().mockResolvedValue({ results: [] }),
+				}
+			},
+		} as unknown as D1Database
+
+		const res = await handleProbeApi(new Request(`${siteOrigin}/api/probes`, { method: 'HEAD' }), { DB: fakeDb })
+		expect(res.status).toBe(200)
+		expect(res.headers.get('Content-Type')).toBe('application/json; charset=utf-8')
+		expect(res.headers.get('Cache-Control')).toBe('no-store')
+		expect(res.headers.get('X-Content-Type-Options')).toBe('nosniff')
+		expect(queries).toEqual(['SELECT 1'])
+	})
+
+	it('rejects mismatched-length bearer tokens with 401 on heartbeat endpoint', async () => {
+		const validToken = 'a'.repeat(40)
+		const res = await handleProbeApi(
+			new Request(`${siteOrigin}/api/probes/heartbeat/us-a`, {
+				method: 'POST',
+				headers: {
+					'Content-Type': 'application/json',
+					'Authorization': 'Bearer short',
+				},
+				body: '{}',
+			}),
+			{
+				DB: {} as D1Database,
+				PROBE_TOKENS_JSON: JSON.stringify({ 'us-a': validToken }),
+			},
+		)
+		expect(res.status).toBe(401)
+		expect(res.headers.get('Cache-Control')).toBe('no-store')
+	})
+})

@@ -7,14 +7,22 @@ import {
 } from './probes'
 import { applySecurityHeaders, isAllowedMethod } from './security'
 
-interface Env extends ProbeEnv {
+export interface Env extends ProbeEnv {
 	PAGES_ORIGIN?: string
 }
 
 const defaultPagesOrigin = 'https://blog-v3-ac6.pages.dev'
 const cleanupCron = '17 2 * * *'
+const originTimeoutMs = 10_000
+const immutableAssetPrefixes = ['/_nuxt/', '/fonts/', '/_ipx/', '/assets/']
+const forwardedRequestHeaders = ['If-Modified-Since', 'If-None-Match', 'Range', 'If-Range'] as const
+const trailingSlashPattern = /\/+$/
 
-function createOriginRequest(request: Request, pagesOrigin: string): Request {
+export function isImmutableAssetPath(pathname: string): boolean {
+	return immutableAssetPrefixes.some(prefix => pathname.startsWith(prefix))
+}
+
+export function createOriginRequest(request: Request, pagesOrigin: string): Request {
 	const incomingUrl = new URL(request.url)
 	const originUrl = new URL(incomingUrl.pathname + incomingUrl.search, pagesOrigin)
 	const headers = new Headers()
@@ -24,8 +32,7 @@ function createOriginRequest(request: Request, pagesOrigin: string): Request {
 	headers.set('Accept-Encoding', 'identity')
 	headers.set('User-Agent', 'blog-v3-edge/1.0')
 
-	const requestHeaders = ['If-Modified-Since', 'If-None-Match', 'Range']
-	for (const name of requestHeaders) {
+	for (const name of forwardedRequestHeaders) {
 		const value = request.headers.get(name)
 		if (value)
 			headers.set(name, value)
@@ -38,8 +45,29 @@ function createOriginRequest(request: Request, pagesOrigin: string): Request {
 	})
 }
 
-function createSecureResponse(response: Response): Response {
+/**
+ * 重写上游 Pages 域名返回的绝对重定向 Location，防止用户被跳离主域（绕过 Worker 安全头与 /api/probes）。
+ */
+export function rewriteOriginLocation(location: string, incomingOrigin: string, pagesOrigin: string): string {
+	const normalizedPages = pagesOrigin.replace(trailingSlashPattern, '')
+	if (location === normalizedPages)
+		return `${incomingOrigin}/`
+	if (location.startsWith(`${normalizedPages}/`) || location.startsWith(`${normalizedPages}?`) || location.startsWith(`${normalizedPages}#`))
+		return `${incomingOrigin}${location.slice(normalizedPages.length)}`
+	return location
+}
+
+export function createSecureResponse(
+	response: Response,
+	incomingOrigin?: string,
+	pagesOrigin?: string,
+): Response {
 	const headers = new Headers(response.headers)
+	if (incomingOrigin && pagesOrigin) {
+		const location = headers.get('Location')
+		if (location)
+			headers.set('Location', rewriteOriginLocation(location, incomingOrigin, pagesOrigin))
+	}
 	applySecurityHeaders(headers)
 	applyContentSecurityPolicy(headers)
 	return new Response(response.body, {
@@ -49,10 +77,24 @@ function createSecureResponse(response: Response): Response {
 	})
 }
 
-function createErrorResponse(status: number, message: string): Response {
-	const headers = new Headers({ 'Cache-Control': 'no-store' })
+function createErrorResponse(status: number, message: string, extraHeaders?: HeadersInit): Response {
+	const headers = new Headers(extraHeaders)
+	headers.set('Content-Type', 'text/plain; charset=utf-8')
+	headers.set('Cache-Control', 'no-store')
 	applySecurityHeaders(headers)
 	return new Response(message, { status, headers })
+}
+
+export function getOriginFetchInit(pathname: string, signal: AbortSignal): RequestInit {
+	if (pathname === '/servers' || pathname === '/servers/')
+		return { cache: 'no-store', signal }
+	if (isImmutableAssetPath(pathname))
+		return { cf: { cacheEverything: true }, signal } as RequestInit
+	return { signal }
+}
+
+function isTimeoutError(error: unknown): boolean {
+	return error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')
 }
 
 export default {
@@ -66,20 +108,18 @@ export default {
 			return handleCspReport(request)
 
 		if (!isAllowedMethod(request.method))
-			return createErrorResponse(405, 'Method Not Allowed')
+			return createErrorResponse(405, 'Method Not Allowed', { Allow: 'GET, HEAD' })
 
+		const pagesOrigin = env.PAGES_ORIGIN || defaultPagesOrigin
 		try {
-			const originRequest = createOriginRequest(
-				request,
-				env.PAGES_ORIGIN || defaultPagesOrigin,
-			)
-			const fetchOptions = url.pathname === '/servers' || url.pathname === '/servers/'
-				? { cache: 'no-store' as const }
-				: undefined
-			const response = await fetch(originRequest, fetchOptions)
-			return createSecureResponse(response)
+			const originRequest = createOriginRequest(request, pagesOrigin)
+			const signal = AbortSignal.timeout(originTimeoutMs)
+			const response = await fetch(originRequest, getOriginFetchInit(url.pathname, signal))
+			return createSecureResponse(response, url.origin, pagesOrigin)
 		}
-		catch {
+		catch (error) {
+			if (isTimeoutError(error))
+				return createErrorResponse(504, 'Gateway Timeout')
 			return createErrorResponse(502, 'Bad Gateway')
 		}
 	},

@@ -88,12 +88,10 @@ function isIntegerInRange(value: unknown, minimum: number, maximum: number): val
 }
 
 function safeTokenEqual(actual: string, expected: string): boolean {
-	if (actual.length !== expected.length)
-		return false
-
-	let mismatch = 0
-	for (let index = 0; index < actual.length; index++)
-		mismatch |= actual.charCodeAt(index) ^ expected.charCodeAt(index)
+	const maxLen = Math.max(actual.length, expected.length)
+	let mismatch = actual.length ^ expected.length
+	for (let index = 0; index < maxLen; index++)
+		mismatch |= (actual.charCodeAt(index) || 0) ^ (expected.charCodeAt(index) || 0)
 
 	return mismatch === 0
 }
@@ -191,11 +189,14 @@ export async function handleProbeApi(request: Request, env: ProbeEnv): Promise<R
 			return secureJson({ error: 'method_not_allowed' }, 405, { Allow: 'GET, HEAD' })
 
 		try {
+			if (request.method === 'HEAD') {
+				// 仅执行轻量探活查询，避免 HEAD 扫描 24 小时全量历史后丢弃响应体
+				await env.DB.prepare('SELECT 1').first()
+				return new Response(null, { headers: responseHeaders() })
+			}
 			const includeHistory = new URL(request.url).searchParams.get('history') !== '0'
 			const dashboard = await readDashboard(env, includeHistory)
-			return request.method === 'HEAD'
-				? new Response(null, { headers: responseHeaders() })
-				: secureJson(dashboard)
+			return secureJson(dashboard)
 		}
 		catch (error) {
 			console.error('Probe dashboard query failed', error)
@@ -259,7 +260,10 @@ export async function handleProbeApi(request: Request, env: ProbeEnv): Promise<R
 }
 
 function responseHeaders(): Headers {
-	const headers = new Headers({ 'Cache-Control': 'no-store' })
+	const headers = new Headers({
+		'Content-Type': 'application/json; charset=utf-8',
+		'Cache-Control': 'no-store',
+	})
 	applySecurityHeaders(headers)
 	return headers
 }

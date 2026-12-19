@@ -90,7 +90,9 @@ describe('csp report endpoint', () => {
 
 	it('rejects non-POST, oversized and malformed requests without logging', async () => {
 		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-		expect((await handleCspReport(new Request(`https://blog.sakimu.com${cspReportPath}`))).status).toBe(405)
+		const getRes = await handleCspReport(new Request(`https://blog.sakimu.com${cspReportPath}`))
+		expect(getRes.status).toBe(405)
+		expect(getRes.headers.get('Allow')).toBe('POST')
 		expect((await handleCspReport(post('x'.repeat(9000)))).status).toBe(413)
 		expect((await handleCspReport(post('{"a":1}', { 'Content-Length': '99999' }))).status).toBe(413)
 		expect((await handleCspReport(post('not json'))).status).toBe(204)

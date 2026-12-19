@@ -113,8 +113,9 @@ export function parseCspReports(payload: unknown): CspViolation[] {
 	return items.map(toViolation).filter((item): item is CspViolation => item !== null)
 }
 
-function noContent(status = 204): Response {
-	const headers = new Headers({ 'Cache-Control': 'no-store' })
+function noContent(status = 204, extraHeaders?: HeadersInit): Response {
+	const headers = new Headers(extraHeaders)
+	headers.set('Cache-Control', 'no-store')
 	applySecurityHeaders(headers)
 	return new Response(null, { status, headers })
 }
@@ -125,7 +126,7 @@ function noContent(status = 204): Response {
  */
 export async function handleCspReport(request: Request): Promise<Response> {
 	if (request.method !== 'POST')
-		return noContent(405)
+		return noContent(405, { Allow: 'POST' })
 
 	const declared = Number(request.headers.get('Content-Length') ?? 0)
 	if (declared > maxReportBytes)
