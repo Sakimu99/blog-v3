@@ -1,4 +1,5 @@
 import type { ProbeEnv } from './probes'
+import { applyContentSecurityPolicy, cspReportPath, handleCspReport } from './csp'
 import {
 	handleProbeApi,
 	purgeExpiredProbeData,
@@ -40,6 +41,7 @@ function createOriginRequest(request: Request, pagesOrigin: string): Request {
 function createSecureResponse(response: Response): Response {
 	const headers = new Headers(response.headers)
 	applySecurityHeaders(headers)
+	applyContentSecurityPolicy(headers)
 	return new Response(response.body, {
 		status: response.status,
 		statusText: response.statusText,
@@ -59,6 +61,9 @@ export default {
 
 		if (url.pathname === '/api/probes' || url.pathname.startsWith('/api/probes/'))
 			return handleProbeApi(request, env)
+
+		if (url.pathname === cspReportPath)
+			return handleCspReport(request)
 
 		if (!isAllowedMethod(request.method))
 			return createErrorResponse(405, 'Method Not Allowed')
