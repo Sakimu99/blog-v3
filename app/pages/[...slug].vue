@@ -5,15 +5,32 @@ import { resolveShareImageUrl } from '~~/shared/utils/share-image'
 const route = useRoute()
 
 const layoutStore = useLayoutStore()
-layoutStore.setAside(['toc'])
-
-const { data: post } = await useAsyncData(
-	route.path,
-	() => queryCollection('content').path(route.path).first(),
-)
-
 const contentStore = useContentStore()
 const { toc, meta } = storeToRefs(contentStore)
+const finishContentLoad = contentStore.beginContentLoad()
+layoutStore.setAside(['toc'])
+
+let post: Ref<Awaited<ReturnType<ReturnType<typeof queryCollection<'content'>>['first']>> | undefined>
+try {
+	const result = await useAsyncData(
+		route.path,
+		() => queryCollection('content').path(route.path).first(),
+	)
+	post = result.data
+
+	if (post.value && isContentHidden(post.value.hidden, post.value.draft)) {
+		post.value = null
+		toc.value = undefined
+		meta.value = undefined
+	}
+	else {
+		toc.value = post.value?.body.toc
+		meta.value = post.value?.meta
+	}
+}
+finally {
+	finishContentLoad()
+}
 
 const excerpt = computed(() => post.value?.description || '')
 
@@ -22,18 +39,7 @@ function setTocAndMeta() {
 	meta.value = post.value?.meta
 }
 
-setTocAndMeta()
-
-if (post.value && isContentHidden(post.value.hidden, post.value.draft)) {
-	const event = useRequestEvent()
-	post.value = null
-	contentStore.toc = undefined
-	contentStore.meta = undefined
-	event && setResponseStatus(event, 404)
-	route.meta.title = '404'
-	layoutStore.setAside(['blog-log'])
-}
-else if (post.value) {
+if (post.value) {
 	const appConfig = useAppConfig()
 	// 封面原图常达 1MB+，分享卡片/结构化数据使用预生成的 1200×630 JPEG
 	const shareImage = resolveShareImageUrl(post.value.image, appConfig.url)

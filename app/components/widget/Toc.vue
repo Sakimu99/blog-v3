@@ -6,6 +6,8 @@ const [DefineTemplate, ReuseTemplate] = createReusableTemplate<{
 }>({ inheritAttrs: false })
 
 const contentStore = useContentStore()
+if (import.meta.server)
+	await contentStore.waitContentReady()
 const { toc } = storeToRefs(contentStore)
 const { activeHeadingId } = useToc(toc)
 
