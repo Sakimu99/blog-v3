@@ -53,7 +53,7 @@ const appConfig = useAppConfig()
 		content: "";
 		position: absolute;
 		inset: 0;
-		background-image: url("/assets/kurisu_back.jpg");
+		background-image: url("/assets/bg/kurisu-640.webp");
 		background-position: 72% center;
 		background-repeat: no-repeat;
 		background-size: cover;

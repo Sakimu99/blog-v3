@@ -54,7 +54,8 @@
 	 * 遮罩由 28%/18% 减薄至 22%/16%，让壁纸在面板间隙与页面边缘真正露出来；
 	 * 不再减薄是因为该图最暗处为 RGB(14,13,18)，接近纯黑，需保留基础压制。
 	 */
-	--site-bg-image: url("/assets/Yuki.webp");
+	// 壁纸体积：桌面 84KB / 移动端 29KB（原图 274KB）；换图时请更换文件名，同步 nuxt.config.ts 的 preload
+	--site-bg-image: url("/assets/bg/yuki-1280.webp");
 	--c-scene-base: hsl(var(--hue-theme) 22% 90%);
 	--c-scene-mask: hsl(var(--hue-theme) 40% 97% / 22%);
 	--c-scene-mist: hsl(var(--hue-theme) 30% 96% / 16%);
@@ -75,4 +76,9 @@
 	--c-reading-soft: hsl(var(--hue-theme) 16% 98% / 88%);
 
 	color-scheme: only light;
+
+	// 移动端内容区几乎不透明，壁纸仅作氛围，使用 640px 版本
+	@media (max-width: $breakpoint-mobile) {
+		--site-bg-image: url("/assets/bg/yuki-640.webp");
+	}
 }

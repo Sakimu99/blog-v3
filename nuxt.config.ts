@@ -28,7 +28,10 @@ export default defineNuxtConfig({
 				{ rel: 'icon', href: blogConfig.favicon },
 				{ rel: 'alternate', type: 'application/atom+xml', href: '/atom.xml' },
 				// 站点背景图为 LCP 元素，但由 CSS 引入导致发现过晚，此处提前声明
-				{ rel: 'preload', as: 'image', href: '/assets/Yuki.webp', fetchpriority: 'high' },
+				// 壁纸带 6px 模糊且阅读面板 90%+ 不透明，无需原图（2560px/274KB）：桌面 1280px、移动端 640px，
+				// 与 color.scss 的 --site-bg-image 断点（$breakpoint-mobile = 768px）保持一致。
+				{ rel: 'preload', as: 'image', href: '/assets/bg/yuki-1280.webp', media: 'not all and (max-width: 768px)', fetchpriority: 'high' },
+				{ rel: 'preload', as: 'image', href: '/assets/bg/yuki-640.webp', media: '(max-width: 768px)', fetchpriority: 'high' },
 				{ rel: 'stylesheet', href: 'https://lib.baomitu.com/KaTeX/0.16.9/katex.min.css', media: 'print', onload: 'this.media="all"' },
 				// "InterVariable", "Inter", "InterDisplay"
 				{ rel: 'stylesheet', href: 'https://rsms.me/inter/inter.css', media: 'print', onload: 'this.media="all"' },
