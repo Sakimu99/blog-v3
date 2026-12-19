@@ -4,7 +4,6 @@ import fs from 'node:fs'
 import { resolve } from 'node:path'
 import { intro, log, outro, spinner } from '@clack/prompts'
 import pLimit from 'p-limit'
-import { Temporal } from 'temporal-polyfill'
 import { entries, getLinkInfo, tableToString, toCsv } from './utils'
 
 intro('🌐 批量检测友链 Server + 域名/IP 证书')
@@ -26,7 +25,7 @@ const results = await Promise.all(entries.map(e => limit(async () => {
 s.stop('✅ 检测完成，开始生成日志')
 
 fs.mkdirSync(resolve('logs'), { recursive: true })
-const logFile = `logs/feeds-check-${Temporal.Now.plainDateTimeISO().toLocaleString('sv').replaceAll(/\W/g, '-')}`
+const logFile = `logs/feeds-check-${new Date().toLocaleString('sv').replaceAll(/\W/g, '-')}`
 
 const tableStr = tableToString(results, Object.keys(results[0]!))
 const csvStr = toCsv(results, Object.keys(results[0]!))

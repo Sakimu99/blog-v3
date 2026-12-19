@@ -6,7 +6,6 @@ import fs from 'node:fs'
 import { join, resolve } from 'node:path'
 import process from 'node:process'
 import { intro, log, outro, select, spinner, text } from '@clack/prompts'
-import { Temporal } from 'temporal-polyfill'
 import blogConfig from '../blog.config'
 
 function normalize(val: string | symbol | undefined): string | undefined {
@@ -16,10 +15,10 @@ function normalize(val: string | symbol | undefined): string | undefined {
 // #region 读参
 let fileName: string | undefined = process.argv[2]
 const usePermalink = blogConfig.article.useRandomPremalink
-const now = Temporal.Now.plainDateTimeISO()
+const now = new Date()
 const dateStr = now.toLocaleString('sv')
 
-const dir = join('content', 'posts', now.year.toString())
+const dir = join('content', 'posts', now.getFullYear().toString())
 
 if (!fs.existsSync(dir))
 	fs.mkdirSync(dir, { recursive: true })
@@ -42,7 +41,7 @@ do {
 
 	fileName = normalize(await text({
 		message: `请输入文件名（将创建在 ${dir} 下）`,
-		placeholder: `monthly-${now.month}`,
+		placeholder: `monthly-${now.getMonth() + 1}`,
 		validate: val => val?.trim() === '' ? '文件名不能为空' : undefined,
 	}))
 	if (!fileName)

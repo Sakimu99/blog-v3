@@ -4,7 +4,6 @@ import type { FeedEntry } from '../../app/types/feed'
 import process from 'node:process'
 import { cancel, intro, isCancel, outro, select, text } from '@clack/prompts'
 import { mapValues } from 'es-toolkit/object'
-import { Temporal } from 'temporal-polyfill'
 import { displayName, entries, getLinkInfo } from './utils'
 
 function matches(q: string, e: FeedEntry): boolean {
@@ -34,7 +33,7 @@ if (query?.startsWith('http')) {
 		link: query.startsWith('http') ? query : `https://${query}`,
 		icon: '',
 		avatar: '',
-		date: Temporal.Now.zonedDateTimeISO().toLocaleString('sv'),
+		date: new Date().toLocaleString('sv'),
 	})
 }
 
