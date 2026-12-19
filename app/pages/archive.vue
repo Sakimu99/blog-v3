@@ -39,7 +39,7 @@ const yearlyWordCount = computed(() =>
 
 function getArticleYear(article: ArticleProps) {
 	try {
-		return toZonedTemporal(article[sortOrder.value] as string).year.toString()
+		return getZonedParts(article[sortOrder.value] as string).year.toString()
 	}
 	catch {
 		return ''

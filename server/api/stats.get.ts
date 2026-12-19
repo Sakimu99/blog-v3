@@ -51,7 +51,7 @@ export default defineEventHandler(async (event) => {
 
 		// 年文章/年字数计数
 		try {
-			const year = toZonedTemporal(post.date || '').year
+			const year = getZonedParts(post.date || '').year
 			if (!stats.annual[year]) {
 				stats.annual[year] = { posts: 0, words: 0 }
 			}

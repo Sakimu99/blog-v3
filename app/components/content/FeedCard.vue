@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import type { CSSProperties } from 'vue'
 import type { FeedEntry } from '~/types/feed'
-import { Temporal } from 'temporal-polyfill'
 
 const props = defineProps<FeedEntry>()
 
@@ -14,7 +13,7 @@ const domainTip = computed(() => getDomainType(getMainDomain(props.link, true)))
 const domainIcon = computed(() => getDomainIcon(props.link))
 
 function formatDate(date: string) {
-	return Temporal.PlainDate.from(date).toLocaleString()
+	return toZdtLocaleString(date, 'date')
 }
 
 function getInspectStyle(src: string): CSSProperties {

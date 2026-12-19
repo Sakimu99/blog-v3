@@ -1,9 +1,8 @@
 import { pascalCase } from 'es-toolkit/string'
 import XmlBuilder from 'fast-xml-builder'
-import { Temporal } from 'temporal-polyfill'
 import blogConfig from '~~/blog.config'
 import packageJson from '~~/package.json'
-import { toZonedTemporal } from '~~/shared/utils/time'
+import { getZonedParts, toInstantString } from '~~/shared/utils/time'
 import { getBlogUrl, renderAtomContent } from '../utils/atom-feed'
 
 const runtimeConfig = useRuntimeConfig()
@@ -20,7 +19,7 @@ function formatIsoDate(date?: string) {
 	if (!date)
 		return
 	try {
-		return toZonedTemporal(date).toInstant().toString()
+		return toInstantString(date)
 	}
 	catch {
 		console.error('Invalid date format', date)
@@ -79,7 +78,7 @@ export default defineEventHandler(async (event) => {
 		},
 		icon: blogConfig.favicon,
 		logo: blogConfig.author.avatar, // Ratio should be 2:1
-		rights: `© ${Temporal.Now.plainDateISO().year.toString()} ${blogConfig.author.name}`,
+		rights: `© ${getZonedParts(new Date()).year.toString()} ${blogConfig.author.name}`,
 		subtitle: blogConfig.subtitle || blogConfig.description,
 		entry: entries,
 	}

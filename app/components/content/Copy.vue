@@ -1,7 +1,4 @@
 <script setup lang="ts">
-import { createPlainShiki } from 'plain-shiki'
-import { getShikiOptions } from '~/shiki.config'
-
 const props = withDefaults(defineProps<{
 	prompt?: string | boolean
 	code?: string
@@ -41,7 +38,11 @@ function checkUndoable(event: InputEvent) {
 }
 
 onMounted(async () => {
-	const shiki = await shikiStore.load()
+	const [shiki, { createPlainShiki }, { getShikiOptions }] = await Promise.all([
+		shikiStore.load(),
+		import('plain-shiki'),
+		import('~/shiki/options'),
+	])
 	await shikiStore.loadLang(language.value)
 
 	// 上述异步加载期间组件可能已卸载，此时模板引用为空，不应继续挂载

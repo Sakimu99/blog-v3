@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { escape } from 'es-toolkit/string'
-import { getShikiOptions } from '~/shiki.config'
 
 const props = withDefaults(defineProps<{
 	code?: string
@@ -56,7 +55,10 @@ function getIndent() {
 }
 
 onMounted(async () => {
-	const shiki = await shikiStore.load()
+	const [shiki, { getShikiOptions }] = await Promise.all([
+		shikiStore.load(),
+		import('~/shiki/options'),
+	])
 	await shikiStore.loadLang(props.language)
 	// 处理 Markdown 高亮内代码块中的语言
 	// 加载 TeX 语言有概率导致 LaTeX 语言高亮炸掉

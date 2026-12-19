@@ -1,4 +1,3 @@
-import { fromUrl, parseDomain, ParseResultType } from 'parse-domain'
 import { isPathFile } from 'site-config-stack/urls'
 
 const domainTip: Record<string, string> = {
@@ -10,18 +9,116 @@ const domainTip: Record<string, string> = {
 	'zeabur.app': 'Zeabur 域名',
 }
 
+/** 常见二级 ICANN 公共后缀（避免引入 ~87KB 的完整 parse-domain PSL 字典树） */
+const icannMultiPartSuffixes = new Set([
+	'ac.cn',
+	'ac.jp',
+	'ac.uk',
+	'co.in',
+	'co.jp',
+	'co.kr',
+	'co.nz',
+	'co.uk',
+	'com.au',
+	'com.br',
+	'com.cn',
+	'com.es',
+	'com.hk',
+	'com.mo',
+	'com.mx',
+	'com.my',
+	'com.pl',
+	'com.ru',
+	'com.sg',
+	'com.tr',
+	'com.tw',
+	'com.ua',
+	'com.vn',
+	'ed.jp',
+	'edu.au',
+	'edu.cn',
+	'edu.hk',
+	'edu.tw',
+	'go.jp',
+	'gov.cn',
+	'gov.hk',
+	'gov.tw',
+	'gov.uk',
+	'idv.tw',
+	'ne.jp',
+	'net.au',
+	'net.cn',
+	'net.hk',
+	'net.tw',
+	'or.jp',
+	'or.kr',
+	'org.au',
+	'org.cn',
+	'org.hk',
+	'org.tw',
+	'org.uk',
+])
+
+/** 托管平台私有后缀：useIcann=false 时作为后缀保留子域，useIcann=true 时按 ICANN 归为平台主域 */
+const privateHostingSuffixes = new Set([
+	'blogspot.com',
+	'eu.org',
+	'github.io',
+	'gitlab.io',
+	'netlify.app',
+	'pages.dev',
+	'thisis.host',
+	'vercel.app',
+	'wordpress.com',
+	'workers.dev',
+	'zeabur.app',
+])
+
+const schemePrefixPattern = /^[a-z][a-z\d+.-]*:\/\//i
+const bareHostPattern = /^[a-z0-9-]+(?:\.[a-z0-9-]+)+(?::\d+)?(?:[/?#]|$)/i
+const ipv4Pattern = /^(?:\d{1,3}\.){3}\d{1,3}$/
+const trailingDotPattern = /\.+$/
+
 export function getDomain(url: string) {
-	const domain = fromUrl(url)
-	return typeof domain === 'symbol' ? url : domain
+	const value = url.trim()
+	if (!value)
+		return url
+
+	let candidate: string | undefined
+	if (schemePrefixPattern.test(value))
+		candidate = value
+	else if (value.startsWith('//'))
+		candidate = `https:${value}`
+	else if (bareHostPattern.test(value))
+		candidate = `https://${value}`
+
+	if (!candidate)
+		return url
+
+	try {
+		const hostname = new URL(candidate).hostname.replace(trailingDotPattern, '').toLowerCase()
+		return hostname || url
+	}
+	catch {
+		return url
+	}
 }
 
 export function getMainDomain(url: string, useIcann?: boolean) {
 	const hostname = getDomain(url)
-	const parseResult = parseDomain(hostname)
-	if (parseResult.type !== ParseResultType.Listed)
+	if (!hostname || hostname.startsWith('[') || ipv4Pattern.test(hostname))
 		return hostname
-	const { domain, topLevelDomains } = useIcann ? parseResult.icann : parseResult
-	return `${domain}.${topLevelDomains.join('.')}`
+
+	const labels = hostname.split('.').filter(Boolean)
+	if (labels.length <= 2)
+		return hostname
+
+	const lastTwo = `${labels.at(-2)}.${labels.at(-1)}`
+	if (!useIcann && privateHostingSuffixes.has(lastTwo))
+		return `${labels.at(-3)}.${lastTwo}`
+	if (icannMultiPartSuffixes.has(lastTwo))
+		return `${labels.at(-3)}.${lastTwo}`
+	return lastTwo
 }
 
 export function getDomainType(mainDomain: string) {

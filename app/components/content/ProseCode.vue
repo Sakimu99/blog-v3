@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { escape } from 'es-toolkit/string'
-import { getShikiOptions } from '~/shiki.config'
 
 const props = defineProps<{
 	language?: string
@@ -13,7 +12,10 @@ const rawHtml = ref(escape(props.code))
 onMounted(async () => {
 	if (!props.language)
 		return
-	const shiki = await shikiStore.load()
+	const [shiki, { getShikiOptions }] = await Promise.all([
+		shikiStore.load(),
+		import('~/shiki/options'),
+	])
 	await shikiStore.loadLang(props.language)
 
 	rawHtml.value = shiki.codeToHtml(
