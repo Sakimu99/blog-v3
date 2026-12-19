@@ -27,6 +27,7 @@
     "typecheck": "nuxt prepare && tsc --noEmit",
     "test:unit": "vitest run",
     "test:unit:watch": "vitest",
+    "share-images": "tsx scripts/generate-share-images",
     "init-project": "tsx scripts/init-project",
     "new": "tsx scripts/new-blog",
     "check:feed": "tsx scripts/framework/get-feed",

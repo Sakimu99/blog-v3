@@ -8,6 +8,7 @@ import { Temporal } from 'temporal-polyfill'
 import blogConfig from './blog.config'
 import packageJson from './package.json'
 import redirectList from './redirects.json'
+import { resolveShareImageUrl } from './shared/utils/share-image'
 
 function pluginPath(path: string) {
 	return pathToFileURL(resolve(`./remark-plugins/${path}.ts`)).href
@@ -20,6 +21,9 @@ export default defineNuxtConfig({
 			meta: [
 				{ name: 'author', content: [blogConfig.author.name, blogConfig.author.email].filter(Boolean).join(', ') },
 				{ name: 'color-scheme', content: 'light' },
+				// 站点默认分享图；首页与文章页会按页面覆盖
+				{ property: 'og:image', content: resolveShareImageUrl(undefined, blogConfig.url) },
+				{ name: 'twitter:image', content: resolveShareImageUrl(undefined, blogConfig.url) },
 				// 此处为元数据的生成器标识，不建议修改
 				{ 'name': 'generator', 'content': `${pascalCase(packageJson.name)} ${packageJson.version}`, 'data-github-repo': packageJson.homepage },
 				{ name: 'mobile-web-app-capable', content: 'yes' },

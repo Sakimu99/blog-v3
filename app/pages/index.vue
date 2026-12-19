@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { orderBy } from 'es-toolkit/array'
+import { resolveShareImageUrl } from '~~/shared/utils/share-image'
 
 const appConfig = useAppConfig()
 useSeoMeta({
 	description: appConfig.description,
-	ogImage: appConfig.author.avatar,
+	ogImage: resolveShareImageUrl(undefined, appConfig.url),
+	twitterImage: resolveShareImageUrl(undefined, appConfig.url),
 })
 
 const layoutStore = useLayoutStore()

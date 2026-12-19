@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { isContentHidden } from '~~/shared/utils/content'
+import { resolveShareImageUrl } from '~~/shared/utils/share-image'
 
 const route = useRoute()
 
@@ -33,26 +34,26 @@ if (post.value && isContentHidden(post.value.hidden, post.value.draft)) {
 	layoutStore.setAside(['blog-log'])
 }
 else if (post.value) {
+	const appConfig = useAppConfig()
+	// 封面原图常达 1MB+，分享卡片/结构化数据使用预生成的 1200×630 JPEG
+	const shareImage = resolveShareImageUrl(post.value.image, appConfig.url)
 	useSeoMeta({
 		title: post.value.title,
 		ogType: 'article',
-		ogImage: post.value.image,
+		ogImage: shareImage,
+		twitterImage: shareImage,
 		description: post.value.description,
 	})
 
 	// 文章页此前仅有 @nuxtjs/seo 默认的 WebSite/WebPage，缺少 Article，
 	// 搜索引擎无法识别发布时间、作者与正文实体，拿不到富摘要。
-	const appConfig = useAppConfig()
 	// 结构化数据要求绝对 URL，而 frontmatter 的 image 两种写法都有
 	// （assets/... 与 /assets/...），schema-org 不会代为补全，需在此归一化。
-	const articleImage = post.value.image
-		? new URL(post.value.image, appConfig.url).href
-		: undefined
 	useSchemaOrg([
 		defineArticle({
 			headline: post.value.title,
 			description: post.value.description,
-			image: articleImage,
+			image: shareImage,
 			datePublished: post.value.date,
 			dateModified: post.value.updated || post.value.date,
 			author: { name: post.value.author || appConfig.author.name, url: appConfig.author.homepage },
