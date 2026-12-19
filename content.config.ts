@@ -1,8 +1,11 @@
 import type { ReadTimeResults } from 'reading-time'
+import { resolve } from 'node:path'
+import { env } from 'node:process'
 import { defineCollection } from '@nuxt/content'
 import { defineSitemapSchema } from '@nuxtjs/sitemap/content'
 import { z } from 'zod'
 import blogConfig from './blog.config'
+import { findDraftContentPaths } from './scripts/framework/content-drafts'
 
 type ArticleType = keyof typeof blogConfig.article.types
 // 文章类型已在 blog.config 中定义，此处使用 any 类型绕过 zod 类型验证
@@ -57,9 +60,16 @@ const articleSchema = z.object({
 	}),
 }) satisfies z.ZodType<ArticleSchema>
 
+const excludeDrafts = env.NODE_ENV === 'development'
+	? []
+	: findDraftContentPaths(resolve('./content'))
+
 export const collections = {
 	content: defineCollection({
-		source: '**',
+		source: {
+			include: '**',
+			exclude: excludeDrafts,
+		},
 		type: 'page',
 		schema: articleSchema.extend({
 			sitemap: defineSitemapSchema({
