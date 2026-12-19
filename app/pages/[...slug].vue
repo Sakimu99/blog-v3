@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { isContentHidden } from '~~/shared/utils/content'
+import { hasKatexContent, isContentHidden } from '~~/shared/utils/content'
 import { resolveShareImageUrl } from '~~/shared/utils/share-image'
 
 const route = useRoute()
@@ -44,6 +44,30 @@ else if (post.value) {
 		twitterImage: shareImage,
 		description: post.value.description,
 	})
+
+	// 仅在文章实际包含 KaTeX 公式或使用 story 字体主题时加载对应外部样式，避免全站白白请求
+	const extraLinks: Array<Record<string, string>> = []
+	if (hasKatexContent(post.value.body)) {
+		extraLinks.push({
+			rel: 'stylesheet',
+			href: 'https://lib.baomitu.com/KaTeX/0.16.9/katex.min.css',
+			media: 'print',
+			onload: 'this.media="all"',
+		})
+	}
+	if (post.value.type === 'story') {
+		extraLinks.push(
+			{ rel: 'preconnect', href: 'https://fonts.gstatic.cn', crossorigin: '' },
+			{
+				rel: 'stylesheet',
+				href: 'https://fonts.googleapis.cn/css2?family=Noto+Serif+SC:wght@200..900&display=swap',
+				media: 'print',
+				onload: 'this.media="all"',
+			},
+		)
+	}
+	if (extraLinks.length)
+		useHead({ link: extraLinks })
 
 	// 文章页此前仅有 @nuxtjs/seo 默认的 WebSite/WebPage，缺少 Article，
 	// 搜索引擎无法识别发布时间、作者与正文实体，拿不到富摘要。

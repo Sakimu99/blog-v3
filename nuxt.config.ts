@@ -35,13 +35,9 @@ export default defineNuxtConfig({
 				// 与 color.scss 的 --site-bg-image 断点（$breakpoint-mobile = 768px）保持一致。
 				{ rel: 'preload', as: 'image', href: '/assets/bg/yuki-1280.webp', media: 'not all and (max-width: 768px)', fetchpriority: 'high' },
 				{ rel: 'preload', as: 'image', href: '/assets/bg/yuki-640.webp', media: '(max-width: 768px)', fetchpriority: 'high' },
-				{ rel: 'stylesheet', href: 'https://lib.baomitu.com/KaTeX/0.16.9/katex.min.css', media: 'print', onload: 'this.media="all"' },
-				// "InterVariable", "Inter", "InterDisplay"
-				{ rel: 'stylesheet', href: 'https://rsms.me/inter/inter.css', media: 'print', onload: 'this.media="all"' },
-				// "JetBrains Mono", 思源宋体 "Noto Serif SC"
-				{ rel: 'preconnect', href: 'https://fonts.gstatic.cn', crossorigin: '' },
-				{ rel: 'stylesheet', href: 'https://fonts.googleapis.cn/css2?family=JetBrains+Mono:ital,wght@0,100..800;1,100..800&family=Noto+Serif+SC:wght@200..900&display=swap', media: 'print', onload: 'this.media="all"' },
-				// 抖音美好体 "DOUYINSANSBOLD-GB"
+				// InterVariable 与 JetBrains Mono 已在 font.scss 自托管拉丁可变子集（/fonts/*）；
+				// KaTeX 与 Noto Serif SC 仅在文章包含数学公式或 type: story 时于 [...slug].vue 按需注入。
+				// 抖音美好体 "DOUYINSANSBOLD-GB"（中文标题按 unicode-range 分片）
 				{ rel: 'stylesheet', href: 'https://fonts.bytedance.com/dfd/api/v1/css?family=DOUYINSANSBOLD-GB&display=swap', media: 'print', onload: 'this.media="all"' },
 			],
 			templateParams: {
