@@ -1,0 +1,93 @@
+import { Buffer } from 'node:buffer'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { verifyGeneratedOutput } from '~~/scripts/framework/verify-generated'
+
+function createValidSiteFixture() {
+	const dir = mkdtempSync(join(tmpdir(), 'blog-verify-'))
+	mkdirSync(join(dir, '_nuxt'), { recursive: true })
+	mkdirSync(join(dir, 'assets/bg'), { recursive: true })
+	mkdirSync(join(dir, 'assets/share'), { recursive: true })
+	mkdirSync(join(dir, 'fonts'), { recursive: true })
+
+	writeFileSync(join(dir, 'assets/bg/yuki-1280.webp'), Buffer.alloc(1024))
+	writeFileSync(join(dir, 'assets/bg/yuki-640.webp'), Buffer.alloc(512))
+	writeFileSync(join(dir, 'assets/bg/kurisu-640.webp'), Buffer.alloc(512))
+	writeFileSync(join(dir, 'assets/share/default.jpg'), Buffer.alloc(1024))
+	writeFileSync(join(dir, 'assets/share/cover-post.jpg'), Buffer.alloc(1024))
+	writeFileSync(join(dir, 'fonts/InterVariable-latin.woff2'), Buffer.alloc(256))
+	writeFileSync(join(dir, 'fonts/JetBrainsMono-latin.woff2'), Buffer.alloc(256))
+	writeFileSync(join(dir, '_nuxt/entry.test.js'), 'console.log("ok")')
+	writeFileSync(join(dir, '_nuxt/entry.test.css'), '@font-face{src:url(../fonts/InterVariable-latin.woff2)}@font-face{src:url(../fonts/JetBrainsMono-latin.woff2)}')
+
+	const pageHtml = (og: string, extra = '') => `<!doctype html><html><head>
+<link rel="preload" as="image" href="/assets/bg/yuki-1280.webp" media="not all and (max-width: 768px)">
+<link rel="preload" as="image" href="/assets/bg/yuki-640.webp" media="(max-width: 768px)">
+<meta property="og:image" content="${og}">
+<meta name="twitter:image" content="${og}">
+<script type="module" src="/_nuxt/entry.test.js"></script>
+</head><body>
+<a href="#main-content" class="skip-link">Skip</a>
+<button type="button" class="search-btn">Search</button>
+<main id="main-content"><h1>Title</h1><img src="/a.png" alt="ok"></main>${extra}
+</body></html>`
+
+	writeFileSync(join(dir, 'index.html'), pageHtml('https://blog.sakimu.com/assets/share/default.jpg'))
+	for (const route of ['archive', 'link', 'servers', 'tools'])
+		writeFileSync(join(dir, `${route}.html`), pageHtml('https://blog.sakimu.com/assets/share/default.jpg'))
+
+	mkdirSync(join(dir, '2026'), { recursive: true })
+	for (const slug of ['10001-hello-world', '10004-weixin-hermes-bot', '10005-blog-giscus-comment']) {
+		mkdirSync(join(dir, '2026', slug), { recursive: true })
+		writeFileSync(
+			join(dir, '2026', slug, 'index.html'),
+			pageHtml(
+				'https://blog.sakimu.com/assets/share/cover-post.jpg',
+				'<aside id="blog-aside"><ol><li><a href="#sec">Sec</a></li></ol></aside>',
+			),
+		)
+	}
+
+	writeFileSync(
+		join(dir, 'sitemap.xml'),
+		`<urlset>
+<url><loc>https://blog.sakimu.com/</loc><lastmod>2026-08-02</lastmod></url>
+<url><loc>https://blog.sakimu.com/archive</loc><lastmod>2026-08-02</lastmod></url>
+</urlset>`,
+	)
+	return dir
+}
+
+describe('verify-generated invariants', () => {
+	it('passes on a valid generated site (supporting both .html and /index.html)', () => {
+		const dir = createValidSiteFixture()
+		try {
+			expect(verifyGeneratedOutput(dir)).toEqual([])
+		}
+		finally {
+			rmSync(dir, { recursive: true, force: true })
+		}
+	})
+
+	it('catches stale bg/font links, sitemap double-escape, SSR TOC regression, and a11y bugs', () => {
+		const dir = createValidSiteFixture()
+		try {
+			writeFileSync(join(dir, 'index.html'), '<html><head><link href="https://rsms.me/inter/inter.css"><script type="module" src="/_nuxt/entry.test.js"></script></head><body><h1>A</h1><h1>B</h1><div class="search-btn"></div><img src="/x.png">Yuki.webp</body></html>')
+			writeFileSync(join(dir, 'sitemap.xml'), '<urlset><image:loc>a&amp;amp;b</image:loc></urlset>')
+			writeFileSync(join(dir, '2026/10001-hello-world/index.html'), '<a href="#main-content" class="skip-link"></a><meta property="og:image" content="https://blog.sakimu.com/assets/share/cover-post.jpg"><meta name="twitter:image" content="x"><h1>P</h1><aside id="blog-aside"><p class="no-toc">暂无目录信息</p></aside>')
+
+			const errors = verifyGeneratedOutput(dir)
+			expect(errors.some(e => e.includes('Yuki.webp'))).toBe(true)
+			expect(errors.some(e => e.includes('third-party font'))).toBe(true)
+			expect(errors.some(e => e.includes('&amp;amp;'))).toBe(true)
+			expect(errors.some(e => e.includes('exactly 1 <h1>'))).toBe(true)
+			expect(errors.some(e => e.includes('<img> without alt'))).toBe(true)
+			expect(errors.some(e => e.includes('SSR TOC prerender'))).toBe(true)
+		}
+		finally {
+			rmSync(dir, { recursive: true, force: true })
+		}
+	})
+})

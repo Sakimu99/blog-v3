@@ -24,3 +24,5 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test:unit
       - run: pnpm generate
+      - run: pnpm verify:generated
+      - run: pnpm worker:check
