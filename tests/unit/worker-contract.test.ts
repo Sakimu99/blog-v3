@@ -8,6 +8,7 @@ vi.mock('cloudflare:sockets', () => ({
 
 const { default: worker } = await import('../../worker/index')
 const { contentSecurityPolicyReportOnly, cspReportPath } = await import('../../worker/csp')
+const { runD1Batch } = await import('../../worker/probes')
 const { probeServers } = await import('../../shared/server-probes')
 
 const siteOrigin = 'https://blog.sakimu.com'
@@ -445,21 +446,37 @@ describe('worker.fetch /api/probes contract', () => {
 })
 
 describe('worker.scheduled cron contract', () => {
-	it('dispatches cleanup cron to purge both tables older than 30 days', async () => {
+	it('chunks large D1 batches safely via runD1Batch', async () => {
+		const chunkSizes: number[] = []
+		const fakeDb = {
+			batch: vi.fn(async (stmts: unknown[]) => {
+				chunkSizes.push(stmts.length)
+				return stmts.map(() => ({ success: true, results: [] }))
+			}),
+		} as unknown as D1Database
+
+		const statements = Array.from({ length: 120 }, (_, i) => ({ id: i }) as unknown as D1PreparedStatement)
+		const results = await runD1Batch(fakeDb, statements, 50)
+		expect(chunkSizes).toEqual([50, 50, 20])
+		expect(results).toHaveLength(120)
+		expect(await runD1Batch(fakeDb, [])).toEqual([])
+	})
+
+	it('dispatches cleanup cron in 1 D1 batch and isolates D1 errors cleanly', async () => {
 		const deletes: Array<{ sql: string, cutoff: number }> = []
+		const batchSpy = vi.fn(async (stmts: Array<{ sql: string, cutoff: number }>) => {
+			deletes.push(...stmts)
+			return stmts.map(() => ({ success: true }))
+		})
 		const fakeDb = {
 			prepare(sql: string) {
 				return {
 					bind(cutoff: number) {
-						return {
-							async run() {
-								deletes.push({ sql, cutoff })
-								return { success: true }
-							},
-						}
+						return { sql, cutoff }
 					},
 				}
 			},
+			batch: batchSpy,
 		} as unknown as D1Database
 
 		const pending: Promise<unknown>[] = []
@@ -467,6 +484,7 @@ describe('worker.scheduled cron contract', () => {
 		await worker.scheduled({ cron: '17 2 * * *' } as ScheduledController, { DB: fakeDb }, ctx)
 		await Promise.all(pending)
 
+		expect(batchSpy).toHaveBeenCalledTimes(1)
 		expect(deletes.map(d => d.sql).sort()).toEqual([
 			'DELETE FROM probe_metrics WHERE recorded_at < ?',
 			'DELETE FROM probe_network WHERE recorded_at < ?',
@@ -475,9 +493,24 @@ describe('worker.scheduled cron contract', () => {
 		const approxCutoff = Date.now() - thirtyDaysMs
 		for (const del of deletes)
 			expect(Math.abs(del.cutoff - approxCutoff)).toBeLessThan(5000)
+
+		// D1 error during cleanup logs cleanly without throwing unhandled rejection
+		const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+		const brokenDb = {
+			prepare: (sql: string) => ({ bind: (cutoff: number) => ({ sql, cutoff }) }),
+			batch: vi.fn().mockRejectedValueOnce(new Error('d1 busy')),
+		} as unknown as D1Database
+		const pendingErr: Promise<unknown>[] = []
+		await worker.scheduled(
+			{ cron: '17 2 * * *' } as ScheduledController,
+			{ DB: brokenDb },
+			{ waitUntil: (p: Promise<unknown>) => pendingErr.push(p) } as unknown as ExecutionContext,
+		)
+		await expect(Promise.all(pendingErr)).resolves.toBeDefined()
+		expect(errSpy).toHaveBeenCalledTimes(1)
 	})
 
-	it('dispatches network probe cron, filters invalid targets, and records reachable/unreachable results', async () => {
+	it('dispatches network probe cron in 1 D1 batch, filters invalid targets, and records reachable/unreachable results', async () => {
 		const inserts: Array<{ serverId: string, reachable: number, latencyMs: number | null }> = []
 		const closeOk = vi.fn().mockResolvedValue(undefined)
 		const closeFail = vi.fn().mockResolvedValue(undefined)
@@ -488,19 +521,19 @@ describe('worker.scheduled cron contract', () => {
 			return { opened: Promise.reject(new Error('ECONNREFUSED')), close: closeFail }
 		})
 
+		const batchSpy = vi.fn(async (stmts: Array<{ serverId: string, reachable: number, latencyMs: number | null }>) => {
+			inserts.push(...stmts)
+			return stmts.map(() => ({ success: true }))
+		})
 		const fakeDb = {
 			prepare(_sql: string) {
 				return {
 					bind(serverId: string, _at: number, reachable: number, latencyMs: number | null) {
-						return {
-							async run() {
-								inserts.push({ serverId, reachable, latencyMs })
-								return { success: true }
-							},
-						}
+						return { serverId, reachable, latencyMs }
 					},
 				}
 			},
+			batch: batchSpy,
 		} as unknown as D1Database
 
 		const pending: Promise<unknown>[] = []
@@ -523,6 +556,7 @@ describe('worker.scheduled cron contract', () => {
 		expect(connectMock).toHaveBeenCalledTimes(2)
 		expect(closeOk).toHaveBeenCalledTimes(1)
 		expect(closeFail).toHaveBeenCalledTimes(1)
+		expect(batchSpy).toHaveBeenCalledTimes(1)
 		const usA = inserts.find(r => r.serverId === 'us-a')
 		const sgA = inserts.find(r => r.serverId === 'oracle-sg-a1')
 		expect(usA?.reachable).toBe(1)

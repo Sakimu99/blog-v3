@@ -49,7 +49,28 @@ const historyWindowMs = 24 * 60 * 60 * 1000
 const retentionWindowMs = 30 * historyWindowMs
 const onlineWindowMs = 3 * 60 * 1000
 const maxBodyBytes = 2048
+const defaultD1BatchChunkSize = 50
 const serverIds = new Set<string>(probeServers.map(server => server.id))
+
+/**
+ * 分块执行 D1 batch，防止节点数增长后超过 D1 单次 batch 语句上限。
+ */
+export async function runD1Batch(
+	db: D1Database,
+	statements: D1PreparedStatement[],
+	chunkSize = defaultD1BatchChunkSize,
+): Promise<D1Result[]> {
+	if (statements.length === 0)
+		return []
+	const safeChunkSize = Math.max(1, chunkSize)
+	const results: D1Result[] = []
+	for (let offset = 0; offset < statements.length; offset += safeChunkSize) {
+		const chunk = statements.slice(offset, offset + safeChunkSize)
+		const chunkResults = await db.batch(chunk)
+		results.push(...chunkResults)
+	}
+	return results
+}
 
 function secureJson(body: unknown, status = 200, extraHeaders?: HeadersInit): Response {
 	const headers = new Headers(extraHeaders)
@@ -374,7 +395,7 @@ async function readDashboard(env: ProbeEnv, includeHistory: boolean): Promise<Pr
 		}
 	}
 
-	const batchResults = await env.DB.batch(statements)
+	const batchResults = await runD1Batch(env.DB, statements)
 	const stride = includeHistory ? 4 : 2
 
 	const servers: ProbeServerSnapshot[] = probeServers.map((server, idx) => {
@@ -470,8 +491,11 @@ async function checkTcpTarget(target: ProbeTarget): Promise<{ reachable: boolean
 
 	try {
 		socket = connect({ hostname: target.hostname, port: target.port })
+		// 提前挂载 catch 句柄，防止超时后延迟 reject 演变为未处理的 Promise 拒绝
+		const opened = socket.opened
+		void opened.catch(() => undefined)
 		await Promise.race([
-			socket.opened,
+			opened,
 			new Promise<never>((_, reject) => {
 				timer = setTimeout(() => reject(new Error('TCP probe timed out')), 5000)
 			}),
@@ -491,28 +515,54 @@ async function checkTcpTarget(target: ProbeTarget): Promise<{ reachable: boolean
 
 export async function runNetworkProbes(env: ProbeEnv): Promise<void> {
 	const targets = parseTargets(env.PROBE_TARGETS_JSON)
+	const configured = probeServers
+		.map(server => ({ server, target: targets[server.id] }))
+		.filter((item): item is { server: typeof probeServers[number], target: ProbeTarget } => Boolean(item.target))
 
-	await Promise.all(probeServers.map(async (server) => {
-		const target = targets[server.id]
-		if (!target)
-			return
+	if (configured.length === 0)
+		return
 
-		const result = await checkTcpTarget(target)
-		try {
-			await env.DB.prepare('INSERT INTO probe_network (server_id, recorded_at, reachable, latency_ms) VALUES (?, ?, ?, ?)')
-				.bind(server.id, Date.now(), result.reachable ? 1 : 0, result.latencyMs)
-				.run()
+	const settled = await Promise.allSettled(
+		configured.map(async ({ server, target }) => ({
+			serverId: server.id,
+			recordedAt: Date.now(),
+			result: await checkTcpTarget(target),
+		})),
+	)
+
+	const statements: D1PreparedStatement[] = []
+	for (const entry of settled) {
+		if (entry.status !== 'fulfilled') {
+			console.error('Network probe execution failed', entry.reason)
+			continue
 		}
-		catch (error) {
-			console.error('Network probe insert failed', server.id, error)
-		}
-	}))
+		const { serverId, recordedAt, result } = entry.value
+		statements.push(
+			env.DB.prepare('INSERT INTO probe_network (server_id, recorded_at, reachable, latency_ms) VALUES (?, ?, ?, ?)')
+				.bind(serverId, recordedAt, result.reachable ? 1 : 0, result.latencyMs),
+		)
+	}
+
+	if (statements.length === 0)
+		return
+
+	try {
+		await runD1Batch(env.DB, statements)
+	}
+	catch (error) {
+		console.error('Network probe batch insert failed', error)
+	}
 }
 
 export async function purgeExpiredProbeData(env: ProbeEnv): Promise<void> {
 	const cutoff = Date.now() - retentionWindowMs
-	await Promise.all([
-		env.DB.prepare('DELETE FROM probe_metrics WHERE recorded_at < ?').bind(cutoff).run(),
-		env.DB.prepare('DELETE FROM probe_network WHERE recorded_at < ?').bind(cutoff).run(),
-	])
+	try {
+		await runD1Batch(env.DB, [
+			env.DB.prepare('DELETE FROM probe_metrics WHERE recorded_at < ?').bind(cutoff),
+			env.DB.prepare('DELETE FROM probe_network WHERE recorded_at < ?').bind(cutoff),
+		])
+	}
+	catch (error) {
+		console.error('Probe data retention purge failed', error)
+	}
 }

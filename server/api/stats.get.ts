@@ -20,6 +20,7 @@ export default defineEventHandler(async (event) => {
 	const existedPath = new Map()
 
 	const query = queryCollection(event, 'content')
+		.where('stem', 'LIKE', 'posts/%')
 		.where('hidden', '=', false)
 
 	if (!import.meta.dev)
