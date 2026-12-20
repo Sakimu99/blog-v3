@@ -31,3 +31,6 @@ jobs:
       - run: pnpm worker:check
       - run: pnpm generate
       - run: pnpm verify:generated
+      - name: Install Playwright Chromium for runtime E2E
+        run: pnpm exec playwright-core install --with-deps chromium
+      - run: pnpm verify:runtime

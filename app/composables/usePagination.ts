@@ -16,7 +16,7 @@ export default function usePagination<T>(list: MaybeRefOrGetter<T[]>, options?: 
 
 	function transformPage(val: string) {
 		const page = Number(val)
-		return page >= 1 && page <= totalPages.value ? page : initialPage
+		return Number.isInteger(page) && page >= 1 && page <= totalPages.value ? page : initialPage
 	}
 
 	// 仅从无查询参数增加 query 时 push 一次

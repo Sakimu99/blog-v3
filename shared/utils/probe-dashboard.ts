@@ -32,3 +32,33 @@ export function shouldRefreshOnResume(
 		return true
 	return nowMs - generatedAt >= minAgeMs
 }
+
+/**
+ * 将采样序列映射为 SVG 折线路径；按目标 viewBox 高度等比缩放，避免非 100px 高度图表顶部裁切。
+ */
+export function buildTrendLinePath(
+	values: Array<number | null>,
+	maxValue: number,
+	height = 100,
+	width = 600,
+): string {
+	if (values.length < 2 || !Number.isFinite(maxValue) || maxValue <= 0 || !Number.isFinite(height) || height <= 0)
+		return ''
+
+	let path = ''
+	let connected = false
+
+	values.forEach((value, index) => {
+		if (value === null || !Number.isFinite(value)) {
+			connected = false
+			return
+		}
+		const x = (index / (values.length - 1)) * width
+		const ratio = Math.min(1, Math.max(0, value / maxValue))
+		const y = height - ratio * height
+		path += `${connected ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)} `
+		connected = true
+	})
+
+	return path.trim()
+}

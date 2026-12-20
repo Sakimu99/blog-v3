@@ -182,14 +182,14 @@ describe('worker.fetch edge proxy contract', () => {
 		expect(res500.headers.get('X-Robots-Tag')).toBe('noindex, nofollow')
 		expectAllSecurityHeaders(res500)
 
-		// /preview and /preview/* always carry X-Robots-Tag: noindex, nofollow
-		for (const previewPath of ['/preview', '/preview/draft']) {
+		// /preview, /preview/*, and /404.html always carry X-Robots-Tag: noindex, nofollow
+		for (const noIndexPath of ['/preview', '/preview/draft', '/404.html']) {
 			vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
-				new Response('<html>preview</html>', { status: 200, headers: { 'Content-Type': 'text/html' } }),
+				new Response('<html>noindex</html>', { status: 200, headers: { 'Content-Type': 'text/html' } }),
 			)
-			const previewRes = await worker.fetch(new Request(`${siteOrigin}${previewPath}`), env)
-			expect(previewRes.status, previewPath).toBe(200)
-			expect(previewRes.headers.get('X-Robots-Tag'), previewPath).toBe('noindex, nofollow')
+			const noIndexRes = await worker.fetch(new Request(`${siteOrigin}${noIndexPath}`), env)
+			expect(noIndexRes.status, noIndexPath).toBe(200)
+			expect(noIndexRes.headers.get('X-Robots-Tag'), noIndexPath).toBe('noindex, nofollow')
 		}
 
 		// Disallowed methods

@@ -7,6 +7,6 @@ export default defineEventHandler((event) => {
 	setResponseHeader(event, 'X-Permitted-Cross-Domain-Policies', 'none')
 
 	const path = typeof event?.path === 'string' ? event.path : ''
-	if (path.startsWith('/api/') || path === '/preview' || path.startsWith('/preview/'))
+	if (path.startsWith('/api/') || path === '/preview' || path.startsWith('/preview/') || path === '/404.html')
 		setResponseHeader(event, 'X-Robots-Tag', 'noindex, nofollow')
 })

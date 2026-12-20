@@ -21,7 +21,12 @@ const maxForwardedHeaderLength = 512
 const trailingSlashPattern = /\/+$/
 
 function isNoIndexPath(pathname?: string): boolean {
-	return Boolean(pathname && (pathname.startsWith('/api/') || pathname === '/preview' || pathname.startsWith('/preview/')))
+	return Boolean(pathname && (
+		pathname.startsWith('/api/')
+		|| pathname === '/preview'
+		|| pathname.startsWith('/preview/')
+		|| pathname === '/404.html'
+	))
 }
 
 export function isImmutableAssetPath(pathname: string): boolean {

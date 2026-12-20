@@ -42,7 +42,7 @@ function hasHeading(tocTree: TocLink, heading?: string): boolean {
 				}"
 			>
 				<!-- 使用 <a> 确保键盘焦点切换 -->
-				<a :href="`#${entry?.id}`" :title="entry.text">{{ entry.text }}</a>
+				<a :href="`#${entry?.id}`" :title="entry.text" :aria-current="entry.id === activeHeadingId ? 'location' : undefined">{{ entry.text }}</a>
 				<ReuseTemplate v-if="entry.children" :toc-tree="entry.children" />
 			</li>
 		</ol>

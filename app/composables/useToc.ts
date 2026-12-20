@@ -6,7 +6,7 @@ interface TocList {
 }
 
 export function useToc(toc: MaybeRefOrGetter<Toc | undefined>) {
-	const { height: bodyHeight } = useElementSize(document?.body)
+	const { height: bodyHeight } = useElementSize(typeof document !== 'undefined' ? document.body : null)
 
 	function flattenToc(tocTree: TocLink[], tocList: TocList[] = []) {
 		tocTree.forEach((item) => {
@@ -35,12 +35,16 @@ export function useToc(toc: MaybeRefOrGetter<Toc | undefined>) {
 
 	const activeHeadingId = computedWithControl(
 		refThrottled(windowScrollY, undefined, true),
-		() => document && getActiveHeading(),
+		() => typeof document !== 'undefined' ? getActiveHeading() : undefined,
 	)
 
 	function scrollToActiveTocItem() {
+		const id = activeHeadingId.value
+		if (!id || typeof document === 'undefined')
+			return
 		const tocContainerEl = document.querySelector('#blog-aside')
-		const activeTocEl = document.querySelector(`#blog-aside a[href="#${activeHeadingId.value}"]`) as HTMLElement | null
+		const escapedId = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(id) : id.replaceAll('"', '\\"')
+		const activeTocEl = document.querySelector(`#blog-aside a[href="#${escapedId}"]`) as HTMLElement | null
 		// scrollIntoView 触发目录滚动时导致文章持续缓慢滚动并打断正常滚动
 		tocContainerEl?.scroll({ top: activeTocEl?.offsetTop || 0 })
 	}

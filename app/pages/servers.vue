@@ -7,6 +7,7 @@ import type {
 } from '~~/shared/server-probes'
 import { probeServers } from '~~/shared/server-probes'
 import {
+	buildTrendLinePath,
 	isSnapshotStale,
 	nextPollDelayMs,
 	PROBE_FETCH_TIMEOUT_MS,
@@ -247,36 +248,14 @@ function progressWidth(value: number | null | undefined): string {
 type MetricKey = 'cpuPercent' | 'memoryPercent' | 'diskPercent'
 
 function metricPath(history: ProbeMetricTrend[], key: MetricKey): string {
-	return linePath(history.map(point => point[key]), 100)
+	return buildTrendLinePath(history.map(point => point[key]), 100)
 }
 
 function latencyPath(history: ProbeNetworkTrend[]): string {
 	const values = history.map(point => point.reachable ? point.latencyMs : null)
 	const finiteValues = values.filter((value): value is number => typeof value === 'number')
 	const max = Math.max(40, ...finiteValues) * 1.15
-	return linePath(values, max, 54)
-}
-
-function linePath(values: Array<number | null>, maxValue: number, height = 100): string {
-	if (values.length < 2)
-		return ''
-
-	const width = 600
-	let path = ''
-	let connected = false
-
-	values.forEach((value, index) => {
-		if (value === null || !Number.isFinite(value)) {
-			connected = false
-			return
-		}
-		const x = (index / (values.length - 1)) * width
-		const y = height - Math.min(100, Math.max(0, value / maxValue * 100))
-		path += `${connected ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)} `
-		connected = true
-	})
-
-	return path.trim()
+	return buildTrendLinePath(values, max, 54)
 }
 
 function trendTimeRange(metrics: ProbeMetricTrend[]): string {

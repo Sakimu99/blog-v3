@@ -142,7 +142,7 @@ describe('server security-headers middleware', () => {
 			'X-Permitted-Cross-Domain-Policies': 'none',
 		})
 
-		for (const noIndexPath of ['/api/stats', '/api/search.json', '/preview', '/preview/draft']) {
+		for (const noIndexPath of ['/api/stats', '/api/search.json', '/preview', '/preview/draft', '/404.html']) {
 			recorded.clear()
 			handler({ path: noIndexPath } as never)
 			expect(recorded.get('X-Robots-Tag'), noIndexPath).toBe('noindex, nofollow')

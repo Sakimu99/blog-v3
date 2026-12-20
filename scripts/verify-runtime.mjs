@@ -48,7 +48,73 @@ const trailingSlashPattern = /\/+$/
 const leadingSlashPattern = /^\/+/
 const chromiumDirPattern = /^chromium-(\d+)$/
 const headlessShellDirPattern = /^chromium_headless_shell-(\d+)$/
+const headerLineSplitPattern = /\r?\n/
+const indentedLinePattern = /^\s/
+const svgYCoordPattern = /[ML][\d.]+ (-?[\d.]+)/g
 const transparentGif = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64')
+
+function parsePublicHeaders() {
+	const headersFile = join(publicDir, '_headers')
+	if (!existsSync(headersFile))
+		return []
+	const rules = []
+	let current = null
+	for (const raw of readFileSync(headersFile, 'utf8').split(headerLineSplitPattern)) {
+		const trimmed = raw.trim()
+		if (!trimmed || trimmed.startsWith('#'))
+			continue
+		if (!indentedLinePattern.test(raw)) {
+			current = { pattern: trimmed, entries: [] }
+			rules.push(current)
+			continue
+		}
+		if (current && trimmed.includes(':')) {
+			const idx = trimmed.indexOf(':')
+			const key = trimmed.slice(0, idx).trim()
+			const value = trimmed.slice(idx + 1).trim()
+			if (key.toLowerCase() !== 'strict-transport-security')
+				current.entries.push([key, value])
+		}
+	}
+	return rules
+}
+
+function matchHeaderRule(pattern, pathname) {
+	if (pattern === '/*')
+		return true
+	if (pattern.endsWith('/*'))
+		return pathname.startsWith(pattern.slice(0, -1))
+	return pathname === pattern
+}
+
+function buildHeadersForPath(rules, pathname, baseHeaders) {
+	const out = { ...baseHeaders }
+	const lowerKeys = new Map(Object.keys(out).map(k => [k.toLowerCase(), k]))
+	for (const rule of rules) {
+		if (!matchHeaderRule(rule.pattern, pathname))
+			continue
+		for (const [key, value] of rule.entries) {
+			const lower = key.toLowerCase()
+			if (lower === 'content-type') {
+				const existing = lowerKeys.get(lower)
+				if (existing)
+					delete out[existing]
+				out[key] = value
+				lowerKeys.set(lower, key)
+				continue
+			}
+			const existing = lowerKeys.get(lower)
+			if (existing) {
+				out[existing] = `${out[existing]}, ${value}`
+			}
+			else {
+				out[key] = value
+				lowerKeys.set(lower, key)
+			}
+		}
+	}
+	return out
+}
 
 function findChromiumExecutable(chromium) {
 	if (process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH && existsSync(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH))
@@ -198,22 +264,23 @@ async function attachOfflineRoutes(context, origin, options = {}) {
 }
 
 async function startStaticServer() {
+	const headerRules = parsePublicHeaders()
 	const server = createServer((req, res) => {
 		const url = new URL(req.url || '/', 'http://127.0.0.1')
 		const filePath = resolveStaticFile(url.pathname)
 		if (!filePath) {
 			const fallback404 = join(publicDir, '404.html')
 			if (existsSync(fallback404)) {
-				res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8' })
+				res.writeHead(404, buildHeadersForPath(headerRules, '/404.html', { 'Content-Type': 'text/html; charset=utf-8' }))
 				res.end(readFileSync(fallback404))
 				return
 			}
-			res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' })
+			res.writeHead(404, buildHeadersForPath(headerRules, '/404.html', { 'Content-Type': 'text/plain; charset=utf-8' }))
 			res.end('Not Found')
 			return
 		}
 		const contentType = mimeTypes[extname(filePath).toLowerCase()] || 'application/octet-stream'
-		res.writeHead(200, { 'Content-Type': contentType })
+		res.writeHead(200, buildHeadersForPath(headerRules, url.pathname, { 'Content-Type': contentType }))
 		res.end(readFileSync(filePath))
 	})
 
@@ -276,15 +343,28 @@ async function main() {
 				await page.goto(`${origin}${routePath}`, { waitUntil: 'networkidle' })
 				await page.waitForTimeout(150)
 
-				const stats = await page.evaluate(() => ({
-					ovfX: Math.max(0, document.documentElement.scrollWidth - window.innerWidth),
-					cls: Number((globalThis.__cls || 0).toFixed(4)),
-				}))
+				const stats = await page.evaluate(() => {
+					const unlabeledControls = Array.from(document.querySelectorAll('input:not([type="hidden"]), textarea, select')).filter((el) => {
+						if (el.getAttribute('aria-label') || el.getAttribute('aria-labelledby'))
+							return false
+						if (el.closest('label')?.textContent?.trim())
+							return false
+						const id = el.getAttribute('id')
+						return !(id && document.querySelector(`label[for="${CSS.escape(id)}"]`))
+					}).length
+					return {
+						ovfX: Math.max(0, document.documentElement.scrollWidth - window.innerWidth),
+						cls: Number((globalThis.__cls || 0).toFixed(4)),
+						unlabeledControls,
+					}
+				})
 
 				if (stats.ovfX > 0)
 					failures.push(`${vpName} ${routePath}: horizontal overflow ${stats.ovfX}px`)
 				if (stats.cls > 0.05)
 					failures.push(`${vpName} ${routePath}: CLS ${stats.cls} > 0.05`)
+				if (stats.unlabeledControls > 0)
+					failures.push(`${vpName} ${routePath}: unlabeled form controls (${stats.unlabeledControls})`)
 				if (eagerSearchHits > 0)
 					failures.push(`${vpName} ${routePath}: eager search/sqlite fetch (${eagerSearchHits})`)
 				if (consoleErrors.length)
@@ -375,9 +455,26 @@ async function main() {
 			await page.click('button.search-btn')
 			await page.fill('[role="dialog"] input.search-input', 'Hermes')
 			await page.waitForSelector('#search-results-list [role="option"]', { timeout: 5000 })
+
+			// Unmatched empty state & Escape close
+			await page.fill('[role="dialog"] input.search-input', 'zzzznomatch999')
+			await page.locator('[role="dialog"] .no-result[role="status"]', { hasText: '无结果' }).waitFor({ timeout: 5000 })
+			await page.keyboard.press('Escape')
+			await page.waitForTimeout(200)
+			if (await page.locator('[role="dialog"][aria-label="站内搜索"]').count() !== 0)
+				failures.push('Search dialog did not close on Escape')
+
 			if (wasmHits > 0)
 				failures.push(`Search unexpectedly fetched sqlite/sql_dump (${wasmHits})`)
 			await context.close()
+		}
+
+		// 3.5 Path-specific _headers parity (/api/search.json, /preview, /404.html — exact single noindex header)
+		for (const noIndexPath of ['/api/search.json', '/preview', '/404.html']) {
+			const res = await fetch(`${origin}${noIndexPath}`)
+			const robots = res.headers.get('x-robots-tag')
+			if (robots !== 'noindex, nofollow')
+				failures.push(`_headers parity failed on ${noIndexPath}: X-Robots-Tag=${robots}`)
 		}
 
 		// 4. Lightbox, ProsePre collapse/copy, Tabs, /servers a11y, /404 recovery, reduced-motion, @media print & full SPA nav
@@ -427,16 +524,36 @@ async function main() {
 			if (tab2Selected !== 'true' || myFeedHref !== '/')
 				failures.push(`/link Tabs or myFeed check failed: tab2=${tab2Selected}, href=${myFeedHref}`)
 
-			// /servers progressbar & SVG summary a11y
+			// /servers progressbar, SVG summary a11y, and latency path Y-bounds inside [0, 54]
 			await page.goto(`${origin}/servers`, { waitUntil: 'networkidle' })
+			await page.locator('.node-card', { hasText: 'Advin 密苏里州' }).first().locator('.node-details summary').click()
+			await page.waitForTimeout(150)
 			const serversA11y = await page.evaluate(() => {
 				const bars = Array.from(document.querySelectorAll('[role="progressbar"]'))
 				const hasVal = bars.some(b => b.getAttribute('aria-valuenow') === '25')
-				const svgLabel = document.querySelector('.trend-chart svg[role="img"]')?.getAttribute('aria-label') || ''
-				return { barCount: bars.length, hasVal, svgLabel }
+				const cards = Array.from(document.querySelectorAll('.node-card'))
+				const usACard = cards.find(c => c.textContent?.includes('Advin 密苏里州'))
+				const svgLabel = usACard?.querySelector('.trend-chart svg[role="img"]')?.getAttribute('aria-label') || ''
+				const latencyD = usACard?.querySelector('.network-chart path.latency-line')?.getAttribute('d') || ''
+				return { barCount: bars.length, hasVal, svgLabel, latencyD }
 			})
-			if (serversA11y.barCount < 3 || !serversA11y.hasVal || !serversA11y.svgLabel.includes('个样本'))
-				failures.push(`/servers a11y check failed: ${JSON.stringify(serversA11y)}`)
+			const latencyYs = Array.from(serversA11y.latencyD.matchAll(svgYCoordPattern), m => Number(m[1]))
+			const badLatencyY = latencyYs.some(y => y < 0 || y > 54)
+			if (serversA11y.barCount < 3 || !serversA11y.hasVal || !serversA11y.svgLabel.includes('个样本') || latencyYs.length < 2 || badLatencyY)
+				failures.push(`/servers a11y/SVG check failed: ${JSON.stringify(serversA11y)}`)
+
+			// Article TOC jump E2E (desktop #blog-aside link -> hash & heading target intact, zero errors)
+			await page.goto(`${origin}/2026/10004-weixin-hermes-bot`, { waitUntil: 'networkidle' })
+			const tocLink = page.locator('#blog-aside ol a[href^="#"]').first()
+			const tocHref = await tocLink.getAttribute('href')
+			await tocLink.click()
+			await page.waitForTimeout(150)
+			const tocJumpOk = await page.evaluate((href) => {
+				const id = href?.slice(1) || ''
+				return Boolean(id && document.getElementById(id) && decodeURIComponent(location.hash) === `#${id}`)
+			}, tocHref)
+			if (!tocHref || !tocJumpOk)
+				failures.push(`Article TOC jump failed: href=${tocHref}`)
 
 			// @media print check on post page + ProsePre collapse & copy feedback
 			await page.goto(`${origin}/2026/10005-blog-giscus-comment`, { waitUntil: 'networkidle' })
