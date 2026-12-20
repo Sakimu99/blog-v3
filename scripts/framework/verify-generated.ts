@@ -19,10 +19,12 @@ const defaultPostRoutes = [
 const defaultPageRoutes = ['/', '/archive', '/link', '/servers', '/tools']
 
 const entryModuleRe = /<script type="module" src="\/_nuxt\/([^"]+)"/
+const nuxtCssLinkRe = /<link rel="stylesheet" href="\/_nuxt\/[^"]+\.css"/g
 const forbiddenHomeExtRe = /https?:\/\/(?:rsms\.me|fonts\.googleapis\.cn|fonts\.gstatic\.cn|lib\.baomitu\.com|api\.iconify\.design)/
 const imgTagRe = /<img\b[^>]*>/gi
 const imgAltAttrRe = /\balt(?:\s*=|[\s/>])/i
 const h1OpenRe = /<h1\b/gi
+const targetBlankAnchorRe = /<a\s[^>]*target="_blank"[^>]*>/gi
 const asideTocRe = /<aside\s[^>]*id="blog-aside"[^>]*>([\s\S]*?)<\/aside>/i
 const homeLastmodRe = /<loc>https:\/\/blog\.sakimu\.com\/<\/loc>\s*<lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/
 const archiveLastmodRe = /<loc>https:\/\/blog\.sakimu\.com\/archive<\/loc>\s*<lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/
@@ -74,21 +76,25 @@ export function verifyGeneratedOutput(publicDir: string, options: VerifyOptions 
 			errors.push(`Background asset too large (${statSync(full).size}B > ${maxBytes}B): ${rel}`)
 	}
 
-	// 2. 入口 CSS 守卫：使用新背景、自托管拉丁可变字体（R1 + R3）
+	// 2. 入口 CSS 守卫：使用新背景、自托管拉丁可变字体、合并为单/极少样式表（R1 + R3 + R8）
 	const nuxtDir = join(publicDir, '_nuxt')
-	const entryCssName = existsSync(nuxtDir)
-		? readdirSync(nuxtDir).find(name => name.startsWith('entry.') && name.endsWith('.css'))
-		: undefined
-	if (!entryCssName) {
-		errors.push('Missing _nuxt/entry.*.css bundle')
+	const cssFiles = existsSync(nuxtDir)
+		? readdirSync(nuxtDir).filter(name => name.endsWith('.css'))
+		: []
+	const primaryCssName = cssFiles.find(name => name.startsWith('style.') || name.startsWith('entry.'))
+	if (!primaryCssName) {
+		errors.push('Missing _nuxt/style.*.css or _nuxt/entry.*.css bundle')
 	}
 	else {
-		const entryCss = readFileSync(join(nuxtDir, entryCssName), 'utf8')
-		if (entryCss.includes('Yuki.webp') || entryCss.includes('kurisu_back.jpg'))
-			errors.push(`${entryCssName} still references legacy Yuki.webp or kurisu_back.jpg`)
-		if (!entryCss.includes('InterVariable-latin.woff2') || !entryCss.includes('JetBrainsMono-latin.woff2'))
-			errors.push(`${entryCssName} is missing self-hosted InterVariable / JetBrainsMono woff2 @font-face`)
+		const primaryCss = readFileSync(join(nuxtDir, primaryCssName), 'utf8')
+		if (primaryCss.includes('Yuki.webp') || primaryCss.includes('kurisu_back.jpg'))
+			errors.push(`${primaryCssName} still references legacy Yuki.webp or kurisu_back.jpg`)
+		if (!primaryCss.includes('InterVariable-latin.woff2') || !primaryCss.includes('JetBrainsMono-latin.woff2'))
+			errors.push(`${primaryCssName} is missing self-hosted InterVariable / JetBrainsMono woff2 @font-face`)
 	}
+	const homeCssLinkCount = homeHtml.match(nuxtCssLinkRe)?.length ?? 0
+	if (homeCssLinkCount > 2)
+		errors.push(`Home HTML loads too many split CSS files (${homeCssLinkCount} > 2); keep cssCodeSplit: false`)
 
 	for (const font of ['fonts/InterVariable-latin.woff2', 'fonts/JetBrainsMono-latin.woff2']) {
 		if (!existsSync(join(publicDir, font)))
@@ -206,6 +212,11 @@ export function verifyGeneratedOutput(publicDir: string, options: VerifyOptions 
 				errors.push(`Route ${route} has <img> without alt attribute: ${imgMatch[0].slice(0, 80)}`)
 		}
 
+		for (const aMatch of html.matchAll(targetBlankAnchorRe)) {
+			if (!aMatch[0].includes('noopener') || !aMatch[0].includes('noreferrer'))
+				errors.push(`Route ${route} has target="_blank" link missing noopener/noreferrer: ${aMatch[0].slice(0, 100)}`)
+		}
+
 		if (!html.includes('property="og:image"') || !html.includes('name="twitter:image"'))
 			errors.push(`Route ${route} is missing og:image or twitter:image`)
 
@@ -215,6 +226,8 @@ export function verifyGeneratedOutput(publicDir: string, options: VerifyOptions 
 				errors.push(`Post route ${route} failed SSR TOC prerender (missing <ol> or fell back to no-toc)`)
 			if (!html.includes('https://blog.sakimu.com/assets/share/'))
 				errors.push(`Post route ${route} is missing /assets/share/ image in SEO/JSON-LD`)
+			if (!html.includes('property="article:published_time"') || !html.includes('"BlogPosting"'))
+				errors.push(`Post route ${route} is missing article:published_time or BlogPosting JSON-LD`)
 		}
 	}
 

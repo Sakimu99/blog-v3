@@ -126,6 +126,10 @@ export default defineNuxtConfig({
 	},
 
 	vite: {
+		build: {
+			// 全站 CSS 合并为单个长缓存 immutable 样式表，将首页与文章页的阻塞 CSS 请求从 11 个降为 1 个
+			cssCodeSplit: false,
+		},
 		css: {
 			preprocessorOptions: {
 				scss: {
@@ -247,6 +251,15 @@ ${packageJson.homepage}
 		contentRawMarkdown: false,
 		sections: [
 			{
+				title: 'Site',
+				links: [
+					{ title: 'Home', href: blogConfig.url, description: blogConfig.description },
+					{ title: 'Archive', href: new URL('/archive', blogConfig.url).href, description: 'Chronological archive of all published posts' },
+					{ title: 'Atom Feed', href: new URL('/atom.xml', blogConfig.url).href, description: 'Atom 1.0 syndication feed' },
+					{ title: 'Sitemap', href: new URL('/sitemap.xml', blogConfig.url).href, description: 'XML sitemap of indexable pages' },
+				],
+			},
+			{
 				title: 'Content',
 				contentCollection: 'content',
 				contentFilters: [
@@ -265,6 +278,15 @@ ${packageJson.homepage}
 	robots: {
 		disableNuxtContentIntegration: true,
 		disallow: blogConfig.article.robotsNotIndex,
+	},
+
+	schemaOrg: {
+		identity: {
+			type: 'Person',
+			name: blogConfig.author.name,
+			url: blogConfig.author.homepage,
+			image: resolveShareImageUrl(undefined, blogConfig.url),
+		},
 	},
 
 	site: {

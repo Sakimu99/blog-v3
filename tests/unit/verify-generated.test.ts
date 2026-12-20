@@ -45,7 +45,7 @@ function createValidSiteFixture() {
 			join(dir, '2026', slug, 'index.html'),
 			pageHtml(
 				'https://blog.sakimu.com/assets/share/cover-post.jpg',
-				'<aside id="blog-aside"><ol><li><a href="#sec">Sec</a></li></ol></aside>',
+				'<meta property="article:published_time" content="2026-08-01T18:30:00.000Z"><script type="application/ld+json">{"@type":"BlogPosting"}</script><aside id="blog-aside"><ol><li><a href="#sec">Sec</a></li></ol></aside>',
 			),
 		)
 	}

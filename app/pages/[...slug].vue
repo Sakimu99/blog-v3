@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { hasKatexContent, isContentHidden } from '~~/shared/utils/content'
 import { resolveShareImageUrl } from '~~/shared/utils/share-image'
+import { toInstantString } from '~~/shared/utils/time'
 
 const route = useRoute()
 
@@ -43,12 +44,19 @@ if (post.value) {
 	const appConfig = useAppConfig()
 	// 封面原图常达 1MB+，分享卡片/结构化数据使用预生成的 1200×630 JPEG
 	const shareImage = resolveShareImageUrl(post.value.image, appConfig.url)
+	const publishedIso = post.value.date ? toInstantString(post.value.date) : undefined
+	const modifiedIso = (post.value.updated || post.value.date) ? toInstantString(post.value.updated || post.value.date!) : undefined
 	useSeoMeta({
 		title: post.value.title,
 		ogType: 'article',
 		ogImage: shareImage,
 		twitterImage: shareImage,
 		description: post.value.description,
+		articlePublishedTime: publishedIso,
+		articleModifiedTime: modifiedIso,
+		articleAuthor: [post.value.author || appConfig.author.name],
+		articleSection: post.value.categories?.[0],
+		articleTag: post.value.tags,
 	})
 
 	// 仅在文章实际包含 KaTeX 公式或使用 story 字体主题时加载对应外部样式，避免全站白白请求
@@ -81,14 +89,16 @@ if (post.value) {
 	// （assets/... 与 /assets/...），schema-org 不会代为补全，需在此归一化。
 	useSchemaOrg([
 		defineArticle({
-			headline: post.value.title,
-			description: post.value.description,
-			image: shareImage,
-			datePublished: post.value.date,
-			dateModified: post.value.updated || post.value.date,
-			author: { name: post.value.author || appConfig.author.name, url: appConfig.author.homepage },
-			keywords: post.value.tags,
-			articleSection: post.value.categories,
+			'@type': 'BlogPosting',
+			'headline': post.value.title,
+			'description': post.value.description,
+			'image': shareImage,
+			'datePublished': publishedIso,
+			'dateModified': modifiedIso,
+			'wordCount': post.value.readingTime?.words,
+			'author': { name: post.value.author || appConfig.author.name, url: appConfig.author.homepage },
+			'keywords': post.value.tags,
+			'articleSection': post.value.categories,
 		}),
 	])
 
