@@ -1,9 +1,7 @@
-import type { FeedEntry, FeedGroup } from '~/types/feed'
 import XmlBuilder from 'fast-xml-builder'
 import blogConfig, { myFeed } from '~~/blog.config'
-import { toDate, toInstantString } from '~~/shared/utils/time'
 import feeds from '~/feeds'
-import { getSafeAbsoluteUrl } from '../utils/html'
+import { flattenOpmlGroups, mapOpmlEntry, safeRfc822 } from '../utils/opml'
 
 const runtimeConfig = useRuntimeConfig()
 
@@ -13,55 +11,12 @@ const builder = new XmlBuilder({
 	ignoreAttributes: false,
 })
 
-/** OPML 2.0 head 的 dateCreated / dateModified 要求 RFC 822 日期格式。 */
-function safeRfc822(date: string, fallback: string): string {
-	try {
-		return toDate(date).toUTCString()
-	}
-	catch {
-		return toDate(fallback).toUTCString()
-	}
-}
-
-function safeIsoDate(date: string | undefined, fallback: string): string {
-	if (!date)
-		return fallback
-	try {
-		return toInstantString(date)
-	}
-	catch {
-		return fallback
-	}
-}
-
-function mapEntry(item: FeedEntry, fallbackIso: string) {
-	const xmlUrl = getSafeAbsoluteUrl(item.feed, blogConfig.url)
-	if (!xmlUrl)
-		return null
-	const htmlUrl = getSafeAbsoluteUrl(item.link, blogConfig.url) ?? xmlUrl
-	return {
-		$text: item.title || item.sitenick || item.author,
-		$type: 'rss',
-		$xmlUrl: xmlUrl,
-		$created: safeIsoDate(item.date, fallbackIso),
-		$description: item.desc,
-		$htmlUrl: htmlUrl,
-	}
-}
-
-function flattenGroups(groups: FeedGroup[], fallbackIso: string) {
-	return groups
-		.flatMap(({ entries }) => entries.filter(({ feed }) => feed))
-		.map(item => mapEntry(item, fallbackIso))
-		.filter((entry): entry is NonNullable<typeof entry> => entry !== null)
-}
-
 export default defineEventHandler(async (_e) => {
 	const fallbackIso = runtimeConfig.public.buildTime
-	const myOutline = mapEntry(myFeed, fallbackIso)
+	const myOutline = mapOpmlEntry(myFeed, blogConfig.url, fallbackIso)
 	const outlines = [
 		...(myOutline ? [myOutline] : []),
-		...flattenGroups(feeds, fallbackIso),
+		...flattenOpmlGroups(feeds, blogConfig.url, fallbackIso),
 	]
 
 	const latestEntryIso = outlines
