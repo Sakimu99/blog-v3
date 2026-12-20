@@ -17,7 +17,12 @@ const originTimeoutMs = 10_000
 const immutableAssetPrefixes = ['/_nuxt/', '/fonts/', '/_ipx/', '/assets/']
 const cacheableFeedPaths = new Set(['/atom.xml', '/zhilu.opml', '/sitemap.xml', '/llms.txt', '/robots.txt', '/api/search.json'])
 const forwardedRequestHeaders = ['If-Modified-Since', 'If-None-Match', 'Range', 'If-Range'] as const
+const maxForwardedHeaderLength = 512
 const trailingSlashPattern = /\/+$/
+
+function isNoIndexPath(pathname?: string): boolean {
+	return Boolean(pathname && (pathname.startsWith('/api/') || pathname === '/preview' || pathname.startsWith('/preview/')))
+}
 
 export function isImmutableAssetPath(pathname: string): boolean {
 	return immutableAssetPrefixes.some(prefix => pathname.startsWith(prefix))
@@ -28,14 +33,17 @@ export function createOriginRequest(request: Request, pagesOrigin: string): Requ
 	const originUrl = new URL(incomingUrl.pathname + incomingUrl.search, pagesOrigin)
 	const headers = new Headers()
 
-	headers.set('Accept', request.headers.get('Accept') ?? '*/*')
-	headers.set('Accept-Language', request.headers.get('Accept-Language') ?? '')
+	const accept = request.headers.get('Accept')
+	headers.set('Accept', accept && accept.length <= maxForwardedHeaderLength ? accept : '*/*')
+	const acceptLanguage = request.headers.get('Accept-Language')
+	if (acceptLanguage && acceptLanguage.length <= maxForwardedHeaderLength)
+		headers.set('Accept-Language', acceptLanguage)
 	headers.set('Accept-Encoding', 'identity')
 	headers.set('User-Agent', 'blog-v3-edge/1.0')
 
 	for (const name of forwardedRequestHeaders) {
 		const value = request.headers.get(name)
-		if (value)
+		if (value && value.length <= maxForwardedHeaderLength)
 			headers.set(name, value)
 	}
 
@@ -72,7 +80,7 @@ export function createSecureResponse(
 	}
 	applySecurityHeaders(headers)
 	applyContentSecurityPolicy(headers)
-	if ((response.status >= 400 || pathname?.startsWith('/api/')) && !headers.has('X-Robots-Tag'))
+	if ((response.status >= 400 || isNoIndexPath(pathname)) && !headers.has('X-Robots-Tag'))
 		headers.set('X-Robots-Tag', 'noindex, nofollow')
 	if (response.status >= 500)
 		headers.set('Cache-Control', 'no-store')

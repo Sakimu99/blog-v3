@@ -94,11 +94,11 @@ export default defineNuxtConfig({
 	// @keep-sorted
 	routeRules: {
 		...mapValues(redirectList, to => ({ redirect: { to, statusCode: 308 as const } })),
-		'/api/search.json': { prerender: true, headers: { 'Content-Type': 'application/json' } },
-		'/api/stats': { prerender: true, headers: { 'Content-Type': 'application/json' } },
-		'/atom.xml': { prerender: true, headers: { 'Content-Type': 'application/xml' } },
+		'/api/search.json': { prerender: true, headers: { 'Content-Type': 'application/json; charset=utf-8', 'X-Robots-Tag': 'noindex, nofollow' } },
+		'/api/stats': { prerender: true, headers: { 'Content-Type': 'application/json; charset=utf-8', 'X-Robots-Tag': 'noindex, nofollow' } },
+		'/atom.xml': { prerender: true, headers: { 'Content-Type': 'application/atom+xml; charset=utf-8' } },
 		'/favicon.ico': { redirect: { to: blogConfig.favicon } },
-		'/zhilu.opml': { prerender: true, headers: { 'Content-Type': 'application/xml' } },
+		'/zhilu.opml': { prerender: true, headers: { 'Content-Type': 'text/x-opml; charset=utf-8' } },
 	},
 
 	runtimeConfig: {

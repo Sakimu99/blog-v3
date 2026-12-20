@@ -10,7 +10,11 @@ import { probeServers } from '../shared/server-probes'
 import { applySecurityHeaders } from './security'
 
 const HEARTBEAT_PATH_PATTERN = /^\/api\/probes\/heartbeat\/([a-z0-9-]+)$/
-const INVALID_HOSTNAME_PATTERN = /[\s/?#@]/
+const VALID_HOSTNAME_PATTERN = /^[a-z0-9.-]+$/i
+const IPV4_PATTERN = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/
+const maxTokenLength = 256
+const maxIfNoneMatchLength = 512
+const textEncoder = new TextEncoder()
 
 export interface ProbeEnv {
 	DB: D1Database
@@ -72,8 +76,27 @@ export async function runD1Batch(
 	return results
 }
 
+function stripControlChars(input: string): string {
+	let out = ''
+	let prevWasControl = false
+	for (let i = 0; i < input.length; i++) {
+		const code = input.charCodeAt(i)
+		if (code <= 0x1F || code === 0x7F) {
+			if (!prevWasControl) {
+				out += ' '
+				prevWasControl = true
+			}
+		}
+		else {
+			out += input[i]
+			prevWasControl = false
+		}
+	}
+	return out
+}
+
 function errorSummary(error: unknown): string {
-	return error instanceof Error ? error.message.slice(0, 200) : 'unknown_error'
+	return error instanceof Error ? stripControlChars(error.message).trim().slice(0, 200) : 'unknown_error'
 }
 
 function secureJson(body: unknown, status = 200, extraHeaders?: HeadersInit): Response {
@@ -114,11 +137,22 @@ function isIntegerInRange(value: unknown, minimum: number, maximum: number): val
 	return typeof value === 'number' && Number.isSafeInteger(value) && value >= minimum && value <= maximum
 }
 
-function safeTokenEqual(actual: string, expected: string): boolean {
-	const maxLen = Math.max(actual.length, expected.length)
-	let mismatch = actual.length ^ expected.length
-	for (let index = 0; index < maxLen; index++)
-		mismatch |= (actual.charCodeAt(index) || 0) ^ (expected.charCodeAt(index) || 0)
+/**
+ * 使用 SHA-256 固定长度摘要后逐字节异或比较，避免长度或前缀时序侧信道泄露。
+ */
+export async function safeTokenEqual(actual: string, expected: string): Promise<boolean> {
+	if (!actual || !expected || actual.length > maxTokenLength || expected.length > maxTokenLength)
+		return false
+
+	const [actualDigest, expectedDigest] = await Promise.all([
+		crypto.subtle.digest('SHA-256', textEncoder.encode(actual)),
+		crypto.subtle.digest('SHA-256', textEncoder.encode(expected)),
+	])
+	const a = new Uint8Array(actualDigest)
+	const b = new Uint8Array(expectedDigest)
+	let mismatch = a.length ^ b.length
+	for (let index = 0; index < a.length; index++)
+		mismatch |= (a[index] ?? 0) ^ (b[index] ?? 0)
 
 	return mismatch === 0
 }
@@ -245,7 +279,7 @@ export function computeDashboardEtag(dashboard: ProbeDashboardResponse, includeH
 }
 
 export function etagMatches(ifNoneMatch: string | null, etag: string): boolean {
-	if (!ifNoneMatch)
+	if (!ifNoneMatch || ifNoneMatch.length > maxIfNoneMatchLength)
 		return false
 	const target = etag.replace(weakPrefixPattern, '')
 	for (const raw of ifNoneMatch.split(etagSplitPattern)) {
@@ -257,7 +291,8 @@ export function etagMatches(ifNoneMatch: string | null, etag: string): boolean {
 }
 
 export async function handleProbeApi(request: Request, env: ProbeEnv): Promise<Response> {
-	const pathname = new URL(request.url).pathname
+	const url = new URL(request.url)
+	const pathname = url.pathname
 
 	if (pathname === '/api/probes') {
 		if (request.method !== 'GET' && request.method !== 'HEAD')
@@ -269,7 +304,7 @@ export async function handleProbeApi(request: Request, env: ProbeEnv): Promise<R
 				await env.DB.prepare('SELECT 1').first()
 				return new Response(null, { headers: responseHeaders() })
 			}
-			const includeHistory = new URL(request.url).searchParams.get('history') !== '0'
+			const includeHistory = url.searchParams.get('history') !== '0'
 			const dashboard = await readDashboard(env, includeHistory)
 			const etag = computeDashboardEtag(dashboard, includeHistory)
 			if (etagMatches(request.headers.get('If-None-Match'), etag)) {
@@ -311,8 +346,8 @@ export async function handleProbeApi(request: Request, env: ProbeEnv): Promise<R
 
 	if (typeof expectedToken !== 'string' || expectedToken.length < 32)
 		return secureJson({ error: 'probe_not_configured' }, 503)
-	if (!safeTokenEqual(actualToken, expectedToken))
-		return secureJson({ error: 'unauthorized' }, 401)
+	if (!(await safeTokenEqual(actualToken, expectedToken)))
+		return secureJson({ error: 'unauthorized' }, 401, { 'WWW-Authenticate': 'Bearer realm="probes"' })
 
 	const body = await readJsonBody(request)
 	if (body.error === 'too-large')
@@ -466,6 +501,39 @@ interface ProbeTarget {
 	port: number
 }
 
+/**
+ * 校验探针目标主机名：禁止控制字符、本地回环、链路本地（云元数据）与 RFC1918 内网地址。
+ */
+export function isSafeProbeHostname(rawHostname: string): boolean {
+	if (!rawHostname || rawHostname.trim() !== rawHostname || rawHostname.length > 253)
+		return false
+	const hostname = rawHostname.toLowerCase()
+	if (!VALID_HOSTNAME_PATTERN.test(hostname) || hostname.startsWith('.') || hostname.endsWith('.') || hostname.includes('..'))
+		return false
+	if (hostname === 'localhost' || hostname.endsWith('.localhost') || hostname.endsWith('.local') || hostname.endsWith('.internal'))
+		return false
+
+	const ipv4 = IPV4_PATTERN.exec(hostname)
+	if (ipv4) {
+		const [a, b, c, d] = ipv4.slice(1).map(Number) as [number, number, number, number]
+		if (a > 255 || b > 255 || c > 255 || d > 255)
+			return false
+		if (a === 0 || a === 10 || a === 127)
+			return false
+		if (a === 169 && b === 254)
+			return false
+		if (a === 172 && b >= 16 && b <= 31)
+			return false
+		if (a === 192 && b === 168)
+			return false
+		if (a === 100 && b >= 64 && b <= 127)
+			return false
+		return true
+	}
+
+	return hostname.includes('.')
+}
+
 function parseTargets(value: string | undefined): Partial<Record<ProbeServerId, ProbeTarget>> {
 	const parsed = parseObject(value)
 	const targets: Partial<Record<ProbeServerId, ProbeTarget>> = {}
@@ -478,9 +546,7 @@ function parseTargets(value: string | undefined): Partial<Record<ProbeServerId, 
 		const hostname = rawTarget.hostname
 		const port = rawTarget.port
 		if (typeof hostname !== 'string'
-			|| !hostname.trim()
-			|| hostname.length > 253
-			|| INVALID_HOSTNAME_PATTERN.test(hostname)
+			|| !isSafeProbeHostname(hostname)
 			|| !isIntegerInRange(port, 1, 65535)) {
 			continue
 		}
@@ -540,7 +606,7 @@ export async function runNetworkProbes(env: ProbeEnv): Promise<void> {
 	const statements: D1PreparedStatement[] = []
 	for (const entry of settled) {
 		if (entry.status !== 'fulfilled') {
-			console.error('Network probe execution failed', entry.reason)
+			console.error('Network probe execution failed:', errorSummary(entry.reason))
 			continue
 		}
 		const { serverId, recordedAt, result } = entry.value

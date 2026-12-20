@@ -8,7 +8,7 @@ vi.mock('cloudflare:sockets', () => ({
 
 const { default: worker } = await import('../../worker/index')
 const { contentSecurityPolicyReportOnly, cspReportPath } = await import('../../worker/csp')
-const { runD1Batch } = await import('../../worker/probes')
+const { isSafeProbeHostname, runD1Batch, safeTokenEqual } = await import('../../worker/probes')
 const { probeServers } = await import('../../shared/server-probes')
 
 const siteOrigin = 'https://blog.sakimu.com'
@@ -181,6 +181,16 @@ describe('worker.fetch edge proxy contract', () => {
 		expect(res500.headers.get('Cache-Control')).toBe('no-store')
 		expect(res500.headers.get('X-Robots-Tag')).toBe('noindex, nofollow')
 		expectAllSecurityHeaders(res500)
+
+		// /preview and /preview/* always carry X-Robots-Tag: noindex, nofollow
+		for (const previewPath of ['/preview', '/preview/draft']) {
+			vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+				new Response('<html>preview</html>', { status: 200, headers: { 'Content-Type': 'text/html' } }),
+			)
+			const previewRes = await worker.fetch(new Request(`${siteOrigin}${previewPath}`), env)
+			expect(previewRes.status, previewPath).toBe(200)
+			expect(previewRes.headers.get('X-Robots-Tag'), previewPath).toBe('noindex, nofollow')
+		}
 
 		// Disallowed methods
 		for (const method of ['POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']) {
@@ -365,18 +375,18 @@ describe('worker.fetch /api/probes contract', () => {
 			expectAllSecurityHeaders(res405)
 		}
 
-		// D1 error -> 503 with redacted error message in log
+		// D1 error -> 503 with redacted & control-char-scrubbed error message in log
 		const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
 		const brokenDb = {
 			prepare: () => ({ bind: () => ({}) }),
-			batch: vi.fn().mockRejectedValueOnce(new Error('d1 offline')),
+			batch: vi.fn().mockRejectedValueOnce(new Error('d1 offline\r\nforged=1')),
 		} as unknown as D1Database
 		const errRes = await worker.fetch(new Request(`${siteOrigin}/api/probes`), { DB: brokenDb })
 		expect(errRes.status).toBe(503)
 		expect(errRes.headers.get('Cache-Control')).toBe('no-store')
 		expect(errRes.headers.get('X-Robots-Tag')).toBe('noindex, nofollow')
 		expectAllSecurityHeaders(errRes)
-		expect(errSpy).toHaveBeenCalledWith('Probe dashboard query failed:', 'd1 offline')
+		expect(errSpy).toHaveBeenCalledWith('Probe dashboard query failed:', 'd1 offline forged=1')
 	})
 
 	it('enforces full heartbeat validation matrix and accepts valid metrics with 202', async () => {
@@ -430,21 +440,46 @@ describe('worker.fetch /api/probes contract', () => {
 		}), env)
 		expect(shortTok.status).toBe(503)
 
-		// Unauthorized token -> 401
+		// Unauthorized token -> 401 with WWW-Authenticate
 		const badTok = await worker.fetch(new Request(`${siteOrigin}/api/probes/heartbeat/us-a`, {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${'x'.repeat(40)}` },
 			body: createValidHeartbeatBody(),
 		}), env)
 		expect(badTok.status).toBe(401)
+		expect(badTok.headers.get('WWW-Authenticate')).toBe('Bearer realm="probes"')
 
-		// Oversized payload (> 2048B) -> 413
+		// Oversized bearer token (>256B) -> 401 without DoS
+		const hugeTok = await worker.fetch(new Request(`${siteOrigin}/api/probes/heartbeat/us-a`, {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${'x'.repeat(1024)}` },
+			body: createValidHeartbeatBody(),
+		}), env)
+		expect(hugeTok.status).toBe(401)
+
+		// Oversized payload (> 2048B) -> 413 (both buffered and chunked stream without Content-Length)
 		const tooLarge = await worker.fetch(new Request(`${siteOrigin}/api/probes/heartbeat/us-a`, {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${validToken}` },
 			body: ' '.repeat(2050),
 		}), env)
 		expect(tooLarge.status).toBe(413)
+
+		const chunkedStream = new ReadableStream<Uint8Array>({
+			start(controller) {
+				controller.enqueue(new Uint8Array(1200).fill(32))
+				controller.enqueue(new Uint8Array(1200).fill(32))
+				controller.close()
+			},
+		})
+		const chunkedTooLarge = await worker.fetch(new Request(`${siteOrigin}/api/probes/heartbeat/us-a`, {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${validToken}` },
+			body: chunkedStream,
+			duplex: 'half',
+		} as RequestInit), env)
+		expect(chunkedTooLarge.status).toBe(413)
+		expect(chunkedTooLarge.headers.get('X-Robots-Tag')).toBe('noindex, nofollow')
 
 		// Invalid bounds (cpuPercent > 100, memoryUsedBytes > memoryTotalBytes) -> 400
 		const badCpu = await worker.fetch(new Request(`${siteOrigin}/api/probes/heartbeat/us-a`, {
@@ -480,6 +515,38 @@ describe('worker.fetch /api/probes contract', () => {
 		expect(inserted[0]!.sql).toContain('INSERT INTO probe_metrics')
 		expect(inserted[0]!.args[0]).toBe('us-a')
 		expect(inserted[0]!.args[2]).toBe(18.5)
+	})
+	it('verifies constant-time token equality and strict public probe hostname validation', async () => {
+		expect(await safeTokenEqual(validToken, validToken)).toBe(true)
+		expect(await safeTokenEqual(`${'t'.repeat(39)}x`, validToken)).toBe(false)
+		expect(await safeTokenEqual('short', validToken)).toBe(false)
+		expect(await safeTokenEqual('', validToken)).toBe(false)
+		expect(await safeTokenEqual('a'.repeat(257), 'a'.repeat(257))).toBe(false)
+
+		for (const okHost of ['ok.example.com', 'Server-US.example.com', '1.1.1.1', '8.8.4.4'])
+			expect(isSafeProbeHostname(okHost), okHost).toBe(true)
+
+		for (const badHost of [
+			'',
+			' ok.example.com ',
+			'localhost',
+			'sub.localhost',
+			'printer.local',
+			'metadata.internal',
+			'127.0.0.1',
+			'0.0.0.0',
+			'169.254.169.254',
+			'10.0.0.1',
+			'172.16.0.1',
+			'192.168.1.1',
+			'100.64.0.1',
+			'999.1.1.1',
+			'bad host/name',
+			'a..b.com',
+			'singlelabel',
+			'bad\nhost.com',
+		])
+			expect(isSafeProbeHostname(badHost), badHost).toBe(false)
 	})
 })
 
@@ -585,6 +652,8 @@ describe('worker.scheduled cron contract', () => {
 					'oracle-sg-a1': { hostname: 'down.example.com', port: 443 },
 					'us-b': { hostname: 'bad host/name', port: 443 },
 					'aliyun-cn': { hostname: 'badport.example.com', port: 99999 },
+					'tencent-cn-a': { hostname: '169.254.169.254', port: 80 },
+					'tencent-cn-b': { hostname: '127.0.0.1', port: 22 },
 				}),
 			},
 			ctx,

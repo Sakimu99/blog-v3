@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { getBlogUrl, renderAtomContent } from '~~/server/utils/atom-feed'
+import { formatAtomIsoDate, getBlogUrl, renderAtomContent } from '~~/server/utils/atom-feed'
 
 describe('atom Feed 内容', () => {
 	it('转义文章元数据并保留程序生成的 HTML', () => {
@@ -38,5 +38,14 @@ describe('atom Feed 内容', () => {
 		expect(content).toContain('https://blog.sakimu.com/assets/share/cover-weixin-hermes-bot.jpg')
 		expect(content).not.toContain('/assets/cover/')
 		expect(content).not.toContain(']]>')
+	})
+
+	it('将合法日期规范化为 ISO 时间，并在格式非法时返回 undefined 以触发回退', () => {
+		const invalidDates: string[] = []
+		expect(formatAtomIsoDate('2026-08-01 10:30:00')).toBe('2026-08-01T02:30:00.000Z')
+		expect(formatAtomIsoDate('')).toBeUndefined()
+		expect(formatAtomIsoDate(undefined)).toBeUndefined()
+		expect(formatAtomIsoDate('not-a-date', raw => invalidDates.push(raw))).toBeUndefined()
+		expect(invalidDates).toEqual(['not-a-date'])
 	})
 })

@@ -56,6 +56,30 @@ describe('/api/stats aggregation & filtering', () => {
 		expect(warnings).toHaveLength(1)
 		expect(warnings[0]).toContain('/2026/bad-date')
 	})
+
+	it('sanitizes negative/NaN word counts and trims/skips blank categories and tags', () => {
+		const stats = aggregatePostStats([
+			{
+				path: '/2026/weird',
+				date: '2026-07-01 10:00:00',
+				categories: ['  技术  ', '   ', '前端'],
+				tags: ['  Nuxt ', '', '   ', 'Nuxt'],
+				readingTime: { words: Number.NaN },
+			},
+			{
+				path: '/2026/neg',
+				date: '2026-07-02 10:00:00',
+				categories: ['技术'],
+				tags: ['Vue'],
+				readingTime: { words: -50 },
+			},
+		], () => {})
+
+		expect(stats.total).toEqual({ posts: 2, words: 0 })
+		expect(stats.annual).toEqual({ 2026: { posts: 2, words: 0 } })
+		expect(stats.categories).toEqual([{ name: '技术', posts: 2, children: [{ name: '前端', posts: 1 }] }])
+		expect(stats.tags).toEqual(['Nuxt', 'Vue'])
+	})
 })
 
 describe('zhilu.opml date fallback & URL filtering', () => {
@@ -117,5 +141,15 @@ describe('server security-headers middleware', () => {
 			'Cross-Origin-Opener-Policy': 'same-origin-allow-popups',
 			'X-Permitted-Cross-Domain-Policies': 'none',
 		})
+
+		for (const noIndexPath of ['/api/stats', '/api/search.json', '/preview', '/preview/draft']) {
+			recorded.clear()
+			handler({ path: noIndexPath } as never)
+			expect(recorded.get('X-Robots-Tag'), noIndexPath).toBe('noindex, nofollow')
+		}
+
+		recorded.clear()
+		handler({ path: '/' } as never)
+		expect(recorded.has('X-Robots-Tag')).toBe(false)
 	})
 })

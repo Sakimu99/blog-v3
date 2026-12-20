@@ -57,7 +57,10 @@ export function aggregatePostStats(
 			warn('文章存在重复路径', post.path)
 		existedPath.add(post.path)
 
-		const words = post.readingTime?.words ?? 0
+		const rawWords = post.readingTime?.words
+		const words = typeof rawWords === 'number' && Number.isFinite(rawWords) && rawWords > 0
+			? Math.trunc(rawWords)
+			: 0
 		stats.total.posts++
 		stats.total.words += words
 
@@ -73,13 +76,13 @@ export function aggregatePostStats(
 			warn(`${post.path} 文章日期${post.date ? '格式错误' : '为空'}: ${e}`)
 		}
 
-		const categories = post.categories || []
+		const categories = (post.categories || [])
+			.filter((name): name is string => typeof name === 'string')
+			.map(name => name.trim())
+			.filter(Boolean)
 		let currentLevel = stats.categories
 
 		for (const [index, categoryName] of categories.entries()) {
-			if (typeof categoryName !== 'string')
-				continue
-
 			const category = findOrCreateCategory(categoryName, currentLevel)
 			category.posts++
 
@@ -91,8 +94,11 @@ export function aggregatePostStats(
 		}
 
 		const tags = post.tags || []
-		for (const tag of tags) {
-			if (typeof tag === 'string' && !stats.tags.includes(tag))
+		for (const rawTag of tags) {
+			if (typeof rawTag !== 'string')
+				continue
+			const tag = rawTag.trim()
+			if (tag && !stats.tags.includes(tag))
 				stats.tags.push(tag)
 		}
 	}

@@ -5,4 +5,8 @@ export default defineEventHandler((event) => {
 	setResponseHeader(event, 'Permissions-Policy', 'camera=(), geolocation=(), microphone=(), payment=(), usb=()')
 	setResponseHeader(event, 'Cross-Origin-Opener-Policy', 'same-origin-allow-popups')
 	setResponseHeader(event, 'X-Permitted-Cross-Domain-Policies', 'none')
+
+	const path = typeof event?.path === 'string' ? event.path : ''
+	if (path.startsWith('/api/') || path === '/preview' || path.startsWith('/preview/'))
+		setResponseHeader(event, 'X-Robots-Tag', 'noindex, nofollow')
 })

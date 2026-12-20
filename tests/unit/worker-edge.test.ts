@@ -42,6 +42,20 @@ describe('worker origin proxy & caching', () => {
 		expect(originReq.headers.get('If-Range')).toBe('"etag-123"')
 		expect(originReq.headers.get('Cookie')).toBeNull()
 		expect(originReq.headers.get('Authorization')).toBeNull()
+		expect(originReq.headers.get('Accept-Language')).toBeNull()
+
+		// Oversized forwarded headers (>512B) are dropped instead of relayed to origin
+		const oversizedReq = new Request(`${siteOrigin}/`, {
+			headers: {
+				'Accept': 'text/html',
+				'Accept-Language': 'zh-CN'.repeat(200),
+				'If-None-Match': `"${'a'.repeat(600)}"`,
+			},
+		})
+		const boundedOriginReq = createOriginRequest(oversizedReq, pagesOrigin)
+		expect(boundedOriginReq.headers.get('Accept')).toBe('text/html')
+		expect(boundedOriginReq.headers.get('Accept-Language')).toBeNull()
+		expect(boundedOriginReq.headers.get('If-None-Match')).toBeNull()
 	})
 
 	it('rewrites Pages-origin redirect Location back to the public blog origin', () => {
@@ -232,5 +246,6 @@ describe('worker probe API hardening', () => {
 		expect(etagMatches(`"other", ${etag}`, etag!)).toBe(true)
 		expect(etagMatches('*', etag!)).toBe(true)
 		expect(etagMatches('"other"', etag!)).toBe(false)
+		expect(etagMatches(`"${'a'.repeat(520)}", ${etag}`, etag!)).toBe(false)
 	})
 })

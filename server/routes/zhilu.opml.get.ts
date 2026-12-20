@@ -11,7 +11,7 @@ const builder = new XmlBuilder({
 	ignoreAttributes: false,
 })
 
-export default defineEventHandler(async (_e) => {
+export default defineEventHandler(async (event) => {
 	const fallbackIso = runtimeConfig.public.buildTime
 	const myOutline = mapOpmlEntry(myFeed, blogConfig.url, fallbackIso)
 	const outlines = [
@@ -38,6 +38,7 @@ export default defineEventHandler(async (_e) => {
 		body: { outline: outlines },
 	}
 
+	setResponseHeader(event, 'Content-Type', 'text/x-opml; charset=utf-8')
 	return builder.build({
 		'?xml': { $version: '1.0', $encoding: 'UTF-8' },
 		opml,

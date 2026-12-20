@@ -2,8 +2,8 @@ import { pascalCase } from 'es-toolkit/string'
 import XmlBuilder from 'fast-xml-builder'
 import blogConfig from '~~/blog.config'
 import packageJson from '~~/package.json'
-import { getZonedParts, toInstantString } from '~~/shared/utils/time'
-import { getBlogUrl, renderAtomContent } from '../utils/atom-feed'
+import { getZonedParts } from '~~/shared/utils/time'
+import { formatAtomIsoDate, getBlogUrl, renderAtomContent } from '../utils/atom-feed'
 
 const runtimeConfig = useRuntimeConfig()
 
@@ -16,15 +16,7 @@ const builder = new XmlBuilder({
 })
 
 function formatIsoDate(date?: string) {
-	if (!date)
-		return
-	try {
-		return toInstantString(date)
-	}
-	catch {
-		console.error('Invalid date format', date)
-		return date
-	}
+	return formatAtomIsoDate(date, invalid => console.error('Invalid date format', invalid))
 }
 
 export default defineEventHandler(async (event) => {
@@ -95,6 +87,7 @@ export default defineEventHandler(async (event) => {
 		'entry': entries,
 	}
 
+	setResponseHeader(event, 'Content-Type', 'application/atom+xml; charset=utf-8')
 	return builder.build({
 		'?xml': { $version: '1.0', $encoding: 'UTF-8' },
 		'?xml-stylesheet': blogConfig.feed.enableStyle ? { $type: 'text/xsl', $href: '/assets/atom.xsl' } : undefined,
