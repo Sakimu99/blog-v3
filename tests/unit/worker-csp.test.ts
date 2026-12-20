@@ -132,6 +132,8 @@ describe('csp report endpoint', () => {
 
 		expect((await handleCspReport(post('x'.repeat(9000)))).status).toBe(413)
 		expect((await handleCspReport(post('{"a":1}', { 'Content-Length': '99999' }))).status).toBe(413)
+		expect((await handleCspReport(post(JSON.stringify({ 'csp-report': { 'effective-directive': 'img-src' } }), { 'Content-Length': '-1' }))).status).toBe(204)
+		expect((await handleCspReport(post(JSON.stringify({ 'csp-report': { 'effective-directive': 'img-src' } }), { 'Content-Length': 'invalid' }))).status).toBe(204)
 
 		// Chunked stream exceeding 8 KiB without Content-Length header
 		const stream = new ReadableStream<Uint8Array>({

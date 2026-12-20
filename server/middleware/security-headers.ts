@@ -9,4 +9,6 @@ export default defineEventHandler((event) => {
 	const path = typeof event?.path === 'string' ? event.path : ''
 	if (path.startsWith('/api/') || path === '/preview' || path.startsWith('/preview/') || path === '/404.html')
 		setResponseHeader(event, 'X-Robots-Tag', 'noindex, nofollow')
+	if (path === '/404.html')
+		setResponseHeader(event, 'Cache-Control', 'no-store')
 })

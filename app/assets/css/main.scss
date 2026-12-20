@@ -249,7 +249,12 @@ img {
 	.mobile-only,
 	.post-header .operations,
 	.z-codeblock .operations,
-	.z-codeblock .toggle-btn {
+	.z-codeblock .toggle-btn,
+	.order-toggle,
+	.pagination,
+	.refresh-button,
+	.status-notice > button,
+	.status-orbit-ring {
 		display: none !important;
 	}
 
@@ -257,12 +262,21 @@ img {
 	body,
 	#blog-root,
 	#content > #main-content,
-	.post-reading {
+	.post-reading,
+	.reading-card,
+	.reading-surface-soft,
+	.card {
 		background: #FFF !important;
 		color: #000 !important;
 		box-shadow: none !important;
 		border: none !important;
 		backdrop-filter: none !important;
+	}
+
+	.node-card,
+	.reading-card,
+	.card {
+		break-inside: avoid;
 	}
 
 	#layout-shell,

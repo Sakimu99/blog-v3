@@ -64,6 +64,7 @@ const noiseSourcePattern = /^(?:chrome-extension|moz-extension|safari-extension|
 const allowedReportMimeTypes = new Set(['application/csp-report', 'application/reports+json', 'application/json'])
 
 const queryOrHashPattern = /[?#]/
+const decimalDigitsPattern = /^\d+$/
 export interface CspViolation {
 	directive: string
 	blocked: string
@@ -152,9 +153,14 @@ async function readBoundedText(request: Request, limit: number): Promise<
 	{ text: string, error: null }
 	| { text: null, error: 'too-large' | 'invalid' }
 > {
-	const declared = Number(request.headers.get('Content-Length') ?? 0)
-	if (Number.isFinite(declared) && declared > limit)
-		return { text: null, error: 'too-large' }
+	const rawContentLength = request.headers.get('Content-Length')
+	if (rawContentLength !== null) {
+		const trimmedCl = rawContentLength.trim()
+		if (!decimalDigitsPattern.test(trimmedCl))
+			return { text: null, error: 'invalid' }
+		if (Number(trimmedCl) > limit)
+			return { text: null, error: 'too-large' }
+	}
 
 	const reader = request.body?.getReader()
 	if (!reader)

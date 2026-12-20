@@ -20,6 +20,16 @@ const forwardedRequestHeaders = ['If-Modified-Since', 'If-None-Match', 'Range', 
 const maxForwardedHeaderLength = 512
 const trailingSlashPattern = /\/+$/
 
+function hasMalformedPercentEncoding(pathname: string): boolean {
+	try {
+		const decoded = decodeURIComponent(pathname)
+		return decoded.includes('\0')
+	}
+	catch {
+		return true
+	}
+}
+
 function isNoIndexPath(pathname?: string): boolean {
 	return Boolean(pathname && (
 		pathname.startsWith('/api/')
@@ -85,11 +95,14 @@ export function createSecureResponse(
 	}
 	applySecurityHeaders(headers)
 	applyContentSecurityPolicy(headers)
-	if ((response.status >= 400 || isNoIndexPath(pathname)) && !headers.has('X-Robots-Tag'))
+	if (response.status >= 400 || isNoIndexPath(pathname))
 		headers.set('X-Robots-Tag', 'noindex, nofollow')
-	if (response.status >= 500)
+	if (response.status >= 500 || response.status === 404 || pathname === '/404.html')
 		headers.set('Cache-Control', 'no-store')
-	return new Response(response.body, {
+	const noBody = response.status === 204 || response.status === 304
+	if (noBody && response.body)
+		void response.body.cancel().catch(() => undefined)
+	return new Response(noBody ? null : response.body, {
 		status: response.status,
 		statusText: response.statusText,
 		headers,
@@ -107,10 +120,10 @@ function createErrorResponse(status: number, message: string, extraHeaders?: Hea
 
 export function getOriginFetchInit(pathname: string, signal: AbortSignal): RequestInit {
 	if (pathname === '/servers' || pathname === '/servers/')
-		return { cache: 'no-store', signal }
+		return { cache: 'no-store', redirect: 'manual', signal }
 	if (isImmutableAssetPath(pathname) || cacheableFeedPaths.has(pathname))
-		return { cf: { cacheEverything: true }, signal } as RequestInit
-	return { signal }
+		return { cf: { cacheEverything: true }, redirect: 'manual', signal } as RequestInit
+	return { redirect: 'manual', signal }
 }
 
 function isTimeoutError(error: unknown): boolean {
@@ -120,6 +133,9 @@ function isTimeoutError(error: unknown): boolean {
 export default {
 	async fetch(request: Request, env: Env): Promise<Response> {
 		const url = new URL(request.url)
+
+		if (hasMalformedPercentEncoding(url.pathname))
+			return createErrorResponse(400, 'Bad Request')
 
 		if (url.pathname === '/api/probes' || url.pathname.startsWith('/api/probes/'))
 			return handleProbeApi(request, env)

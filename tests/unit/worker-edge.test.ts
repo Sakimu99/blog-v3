@@ -116,17 +116,33 @@ describe('worker origin proxy & caching', () => {
 		expect((getOriginFetchInit('/atom.xml', signal) as { cf?: { cacheEverything?: boolean } }).cf?.cacheEverything).toBe(true)
 		expect((getOriginFetchInit('/sitemap.xml', signal) as { cf?: { cacheEverything?: boolean } }).cf?.cacheEverything).toBe(true)
 		expect(getOriginFetchInit('/servers', signal).cache).toBe('no-store')
+		expect(getOriginFetchInit('/servers', signal).redirect).toBe('manual')
 		expect(getOriginFetchInit('/', signal).cache).toBeUndefined()
+		expect(getOriginFetchInit('/', signal).redirect).toBe('manual')
 	})
 
-	it('returns 405 with Allow header, 504 on upstream timeout, and 502 on network error', async () => {
+	it('returns 400 on malformed percent-encoding, 405 with Allow header, 504 on upstream timeout, and 502 on network error', async () => {
 		const env = { DB: {} as D1Database, PAGES_ORIGIN: pagesOrigin }
 
-		const res405 = await worker.fetch(new Request(`${siteOrigin}/`, { method: 'DELETE' }), env)
-		expect(res405.status).toBe(405)
-		expect(res405.headers.get('Allow')).toBe('GET, HEAD')
-		expect(res405.headers.get('Cache-Control')).toBe('no-store')
-		expect(res405.headers.get('X-Frame-Options')).toBe('DENY')
+		for (const badPath of ['/%zz', '/archive/%E0%A4%A', '/%00']) {
+			const res400 = await worker.fetch(new Request(`${siteOrigin}${badPath}`), env)
+			expect(res400.status, badPath).toBe(400)
+			expect(res400.headers.get('Cache-Control')).toBe('no-store')
+			expect(res400.headers.get('X-Robots-Tag')).toBe('noindex, nofollow')
+			expect(res400.headers.get('X-Permitted-Cross-Domain-Policies')).toBe('none')
+		}
+
+		for (const method of ['DELETE', 'OPTIONS']) {
+			const res405 = await worker.fetch(new Request(`${siteOrigin}/`, { method }), env)
+			expect(res405.status, method).toBe(405)
+			expect(res405.headers.get('Allow')).toBe('GET, HEAD')
+			expect(res405.headers.get('Cache-Control')).toBe('no-store')
+			expect(res405.headers.get('X-Frame-Options')).toBe('DENY')
+		}
+
+		const resProbeOptions = await worker.fetch(new Request(`${siteOrigin}/api/probes`, { method: 'OPTIONS' }), env)
+		expect(resProbeOptions.status).toBe(405)
+		expect(resProbeOptions.headers.get('Allow')).toBe('GET, HEAD')
 
 		const timeoutErr = new Error('timed out')
 		timeoutErr.name = 'TimeoutError'
@@ -181,6 +197,26 @@ describe('worker probe API hardening', () => {
 		)
 		expect(res.status).toBe(401)
 		expect(res.headers.get('Cache-Control')).toBe('no-store')
+
+		// Malformed/negative Content-Length is rejected upfront with 400
+		for (const badCl of ['-5', 'abc', '12.5']) {
+			const badClRes = await handleProbeApi(
+				new Request(`${siteOrigin}/api/probes/heartbeat/us-a`, {
+					method: 'POST',
+					headers: {
+						'Content-Type': 'application/json',
+						'Authorization': `Bearer ${validToken}`,
+						'Content-Length': badCl,
+					},
+					body: '{}',
+				}),
+				{
+					DB: {} as D1Database,
+					PROBE_TOKENS_JSON: JSON.stringify({ 'us-a': validToken }),
+				},
+			)
+			expect(badClRes.status, badCl).toBe(400)
+		}
 	})
 
 	it('batches GET /api/probes in 1 D1 roundtrip, reverses DESC history, and returns 304 on matching ETag', async () => {

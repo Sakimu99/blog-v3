@@ -169,7 +169,15 @@ function findChromiumExecutable(chromium) {
 }
 
 function resolveStaticFile(pathname) {
-	const decoded = decodeURIComponent(pathname)
+	let decoded
+	try {
+		decoded = decodeURIComponent(pathname)
+	}
+	catch {
+		return null
+	}
+	if (decoded.includes('\0'))
+		return null
 	const clean = decoded.replace(leadingSlashPattern, '').replace(trailingSlashPattern, '')
 	const candidates = clean
 		? [join(publicDir, clean), join(publicDir, clean, 'index.html'), join(publicDir, `${clean}.html`)]
@@ -484,7 +492,7 @@ async function main() {
 			await context.close()
 		}
 
-		// 3.5 Path-specific _headers parity (/api/search.json, /preview, /404.html — exact single noindex & cache headers)
+		// 3.5 Path-specific _headers parity (/api/search.json, /preview, /404.html — exact single noindex & cache headers) + malformed %zz safety
 		for (const noIndexPath of ['/api/search.json', '/preview', '/404.html']) {
 			const res = await fetch(`${origin}${noIndexPath}`)
 			const robots = res.headers.get('x-robots-tag')
@@ -495,6 +503,9 @@ async function main() {
 			if (noIndexPath === '/api/search.json' && res.headers.get('cache-control') !== 'public, max-age=3600, stale-while-revalidate=86400')
 				failures.push(`_headers parity failed on /api/search.json: Cache-Control=${res.headers.get('cache-control')}`)
 		}
+		const malformedRes = await fetch(`${origin}/%zz`)
+		if (malformedRes.status !== 404)
+			failures.push(`Malformed URI /%zz expected 404 from static server, got ${malformedRes.status}`)
 
 		// 4. Lightbox, ProsePre collapse/copy, Tabs, /servers a11y, /404 recovery, reduced-motion, @media print & full SPA nav
 		{
@@ -560,6 +571,18 @@ async function main() {
 			const badLatencyY = latencyYs.some(y => y < 0 || y > 54)
 			if (serversA11y.barCount < 3 || !serversA11y.hasVal || !serversA11y.svgLabel.includes('个样本') || latencyYs.length < 2 || badLatencyY)
 				failures.push(`/servers a11y/SVG check failed: ${JSON.stringify(serversA11y)}`)
+
+			// /servers @media print check (refresh button & orbit ring hidden, reading-card white)
+			await page.emulateMedia({ media: 'print' })
+			const serversPrintOk = await page.evaluate(() => {
+				const refreshHidden = getComputedStyle(document.querySelector('.refresh-button')).display === 'none'
+				const ringHidden = getComputedStyle(document.querySelector('.status-orbit-ring')).display === 'none'
+				const cardBg = getComputedStyle(document.querySelector('.status-hero.reading-card')).backgroundColor
+				return refreshHidden && ringHidden && cardBg === 'rgb(255, 255, 255)'
+			})
+			await page.emulateMedia({ media: 'screen' })
+			if (!serversPrintOk)
+				failures.push('/servers @media print check failed')
 
 			// Article TOC jump E2E (desktop #blog-aside link -> hash & heading target intact, zero errors)
 			await page.goto(`${origin}/2026/10004-weixin-hermes-bot`, { waitUntil: 'networkidle' })

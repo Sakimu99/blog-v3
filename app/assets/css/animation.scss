@@ -56,4 +56,12 @@
 		transition-duration: 0.01ms !important;
 		scroll-behavior: auto !important;
 	}
+
+	.card.upraise:hover {
+		transform: none !important;
+	}
+
+	.status-orbit-ring {
+		animation: none !important;
+	}
 }

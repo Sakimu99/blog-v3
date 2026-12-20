@@ -12,6 +12,7 @@ import { applySecurityHeaders } from './security'
 const HEARTBEAT_PATH_PATTERN = /^\/api\/probes\/heartbeat\/([a-z0-9-]+)$/
 const VALID_HOSTNAME_PATTERN = /^[a-z0-9.-]+$/i
 const IPV4_PATTERN = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/
+const DECIMAL_DIGITS_PATTERN = /^\d+$/
 const maxTokenLength = 256
 const maxIfNoneMatchLength = 512
 const textEncoder = new TextEncoder()
@@ -161,9 +162,14 @@ async function readJsonBody(request: Request): Promise<
 	{ value: unknown, error: null }
 	| { value: null, error: 'too-large' | 'invalid' }
 > {
-	const contentLength = Number(request.headers.get('Content-Length'))
-	if (Number.isFinite(contentLength) && contentLength > maxBodyBytes)
-		return { value: null, error: 'too-large' }
+	const rawContentLength = request.headers.get('Content-Length')
+	if (rawContentLength !== null) {
+		const trimmedCl = rawContentLength.trim()
+		if (!DECIMAL_DIGITS_PATTERN.test(trimmedCl))
+			return { value: null, error: 'invalid' }
+		if (Number(trimmedCl) > maxBodyBytes)
+			return { value: null, error: 'too-large' }
+	}
 
 	const reader = request.body?.getReader()
 	if (!reader)
