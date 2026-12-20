@@ -16,6 +16,8 @@ recommend: 100
 ---
 src: assets/blog_image/10003-01.webp
 alt: macOS Oh My Posh 终端美化效果截图
+width: 672
+height: 540
 ---
 ::
 

@@ -332,8 +332,8 @@ function onDetailsToggle(event: Event) {
 			</div>
 
 			<div class="status-hero-footer">
-				<div class="overall-state">
-					<span class="state-light" :class="{ 'is-down': offlineCount > 0, 'is-waiting': unknownCount === servers.length || isStale || requestState === 'error' }" />
+				<div class="overall-state" aria-live="polite">
+					<span class="state-light" aria-hidden="true" :class="{ 'is-down': offlineCount > 0, 'is-waiting': unknownCount === servers.length || isStale || requestState === 'error' }" />
 					<strong>{{ overallLabel }}</strong>
 					<span>{{ dashboard ? `更新于 ${formatTime(dashboard.generatedAt)}${isStale ? '（可能已过期）' : ''}` : '等待首次同步' }}</span>
 				</div>
@@ -369,13 +369,6 @@ function onDetailsToggle(event: Event) {
 				重试
 			</button>
 		</div>
-		<div v-else-if="requestState === 'loading'" class="status-notice reading-card" role="status">
-			<Icon name="tabler:loader-2" class="spin" aria-hidden="true" />
-			<div>
-				<strong>正在连接监控数据</strong>
-				<p>页面每分钟自动同步一次。</p>
-			</div>
-		</div>
 
 		<div class="status-summary">
 			<div class="summary-cell">
@@ -405,7 +398,7 @@ function onDetailsToggle(event: Event) {
 </h2>
 				</div>
 				<span class="auto-refresh">
-					<span class="auto-refresh-dot" />
+					<span class="auto-refresh-dot" aria-hidden="true" />
 					<span>状态每分钟 · 趋势按需 / 每 30 分钟更新</span>
 					<span v-if="metricsPendingCount">· {{ metricsPendingCount }} 台待接采集器</span>
 				</span>
@@ -424,7 +417,7 @@ function onDetailsToggle(event: Event) {
 							</div>
 						</div>
 						<div class="node-status" :class="server.online === true ? 'is-online' : server.online === false ? 'is-offline' : 'is-unknown'">
-							<span />
+							<span aria-hidden="true" />
 							{{ statusLabel(server.online) }}
 						</div>
 					</header>
@@ -443,32 +436,56 @@ function onDetailsToggle(event: Event) {
 					<div class="resource-grid">
 						<div class="resource-cell">
 							<div class="resource-topline">
-								<span class="resource-name"><i class="resource-dot cpu" />CPU</span>
+								<span class="resource-name"><i class="resource-dot cpu" aria-hidden="true" />CPU</span>
 								<strong>{{ formatPercent(server.metrics?.cpuPercent) }}</strong>
 							</div>
-							<div class="resource-track">
-<span class="cpu" :style="{ width: progressWidth(server.metrics?.cpuPercent) }" />
-</div>
+							<div
+								class="resource-track"
+								role="progressbar"
+								:aria-label="`${server.name} CPU 使用率`"
+								aria-valuemin="0"
+								aria-valuemax="100"
+								:aria-valuenow="server.metrics ? Math.round(server.metrics.cpuPercent) : undefined"
+								:aria-valuetext="formatPercent(server.metrics?.cpuPercent)"
+							>
+								<span class="cpu" :style="{ width: progressWidth(server.metrics?.cpuPercent) }" />
+							</div>
 							<span class="resource-detail">1 分钟负载 {{ server.metrics ? server.metrics.load1.toFixed(2) : '—' }}</span>
 						</div>
 						<div class="resource-cell">
 							<div class="resource-topline">
-								<span class="resource-name"><i class="resource-dot memory" />内存</span>
+								<span class="resource-name"><i class="resource-dot memory" aria-hidden="true" />内存</span>
 								<strong>{{ formatPercent(server.metrics?.memoryPercent) }}</strong>
 							</div>
-							<div class="resource-track">
-<span class="memory" :style="{ width: progressWidth(server.metrics?.memoryPercent) }" />
-</div>
+							<div
+								class="resource-track"
+								role="progressbar"
+								:aria-label="`${server.name} 内存使用率`"
+								aria-valuemin="0"
+								aria-valuemax="100"
+								:aria-valuenow="server.metrics ? Math.round(server.metrics.memoryPercent) : undefined"
+								:aria-valuetext="formatPercent(server.metrics?.memoryPercent)"
+							>
+								<span class="memory" :style="{ width: progressWidth(server.metrics?.memoryPercent) }" />
+							</div>
 							<span class="resource-detail">{{ formatBytes(server.metrics?.memoryUsedBytes) }} / {{ formatBytes(server.metrics?.memoryTotalBytes) }}</span>
 						</div>
 						<div class="resource-cell">
 							<div class="resource-topline">
-								<span class="resource-name"><i class="resource-dot disk" />磁盘</span>
+								<span class="resource-name"><i class="resource-dot disk" aria-hidden="true" />磁盘</span>
 								<strong>{{ formatPercent(server.metrics?.diskPercent) }}</strong>
 							</div>
-							<div class="resource-track">
-<span class="disk" :style="{ width: progressWidth(server.metrics?.diskPercent) }" />
-</div>
+							<div
+								class="resource-track"
+								role="progressbar"
+								:aria-label="`${server.name} 磁盘使用率`"
+								aria-valuemin="0"
+								aria-valuemax="100"
+								:aria-valuenow="server.metrics ? Math.round(server.metrics.diskPercent) : undefined"
+								:aria-valuetext="formatPercent(server.metrics?.diskPercent)"
+							>
+								<span class="disk" :style="{ width: progressWidth(server.metrics?.diskPercent) }" />
+							</div>
 							<span class="resource-detail">{{ formatBytes(server.metrics?.diskUsedBytes) }} / {{ formatBytes(server.metrics?.diskTotalBytes) }}</span>
 						</div>
 					</div>
@@ -494,7 +511,12 @@ function onDetailsToggle(event: Event) {
 								</div>
 							</div>
 							<div class="trend-chart">
-								<svg viewBox="0 0 600 100" preserveAspectRatio="none" role="img" :aria-label="`${server.name} CPU、内存和磁盘历史趋势`">
+								<svg
+									viewBox="0 0 600 100"
+									preserveAspectRatio="none"
+									role="img"
+									:aria-label="`${server.name} 24 小时资源趋势：CPU ${formatPercent(server.metrics?.cpuPercent)}，内存 ${formatPercent(server.metrics?.memoryPercent)}，磁盘 ${formatPercent(server.metrics?.diskPercent)}，共 ${server.history.metrics.length} 个样本`"
+								>
 									<line x1="0" y1="25" x2="600" y2="25" />
 									<line x1="0" y1="50" x2="600" y2="50" />
 									<line x1="0" y1="75" x2="600" y2="75" />

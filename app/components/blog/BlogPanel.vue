@@ -19,6 +19,7 @@ const { transform } = useAvoidTransform(panelRef, avoidTargets)
 		class="toggle-aside widescreen-only"
 		:class="{ active: layoutStore.state === 'aside' }"
 		aria-label="切换侧边栏"
+		aria-controls="blog-aside"
 		:aria-expanded="layoutStore.state === 'aside'"
 		@click="layoutStore.toggle('aside')"
 	>
@@ -31,6 +32,7 @@ const { transform } = useAvoidTransform(panelRef, avoidTargets)
 		class="toggle-sidebar mobile-only"
 		:class="{ active: layoutStore.state === 'sidebar' }"
 		aria-label="切换菜单"
+		aria-controls="blog-sidebar"
 		:aria-expanded="layoutStore.state === 'sidebar'"
 		@click="layoutStore.toggle('sidebar')"
 	>

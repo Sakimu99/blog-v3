@@ -38,21 +38,26 @@ function checkUndoable(event: InputEvent) {
 }
 
 onMounted(async () => {
-	const [shiki, { createPlainShiki }, { getShikiOptions }] = await Promise.all([
-		shikiStore.load(),
-		import('plain-shiki'),
-		import('~/shiki/options'),
-	])
-	await shikiStore.loadLang(language.value)
+	try {
+		const [shiki, { createPlainShiki }, { getShikiOptions }] = await Promise.all([
+			shikiStore.load(),
+			import('plain-shiki'),
+			import('~/shiki/options'),
+		])
+		await shikiStore.loadLang(language.value)
 
-	// 上述异步加载期间组件可能已卸载，此时模板引用为空，不应继续挂载
-	if (!codeInput.value)
-		return
+		// 上述异步加载期间组件可能已卸载，此时模板引用为空，不应继续挂载
+		if (!codeInput.value)
+			return
 
-	createPlainShiki(shiki).mount(
-		codeInput.value,
-		getShikiOptions(language.value),
-	)
+		createPlainShiki(shiki).mount(
+			codeInput.value,
+			getShikiOptions(language.value),
+		)
+	}
+	catch {
+		// 离线或语言包加载失败时保留纯文本可复制输入框
+	}
 })
 </script>
 

@@ -3,6 +3,25 @@ const layoutStore = useLayoutStore()
 const { asideWidgets } = storeToRefs(layoutStore)
 
 const { widgets } = useWidgets(asideWidgets)
+const asideRef = useTemplateRef<HTMLElement>('blog-aside')
+let previousFocus: HTMLElement | null = null
+
+watch(() => layoutStore.state, (state, prev) => {
+	if (state === 'aside') {
+		previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
+		void nextTick(() => asideRef.value?.focus())
+	}
+	else if (prev === 'aside' && state === 'none' && previousFocus) {
+		const target = previousFocus
+		previousFocus = null
+		const active = document.activeElement
+		if (!active || active === document.body || asideRef.value?.contains(active))
+			void nextTick(() => target.focus())
+	}
+	else if (prev === 'aside') {
+		previousFocus = null
+	}
+})
 </script>
 
 <template>
@@ -14,7 +33,14 @@ const { widgets } = useWidgets(asideWidgets)
 
 <!-- 不能用 Transition 实现弹出收起动画，因为宽屏状态始终显示 -->
 <!-- 如果为空数组则隐藏 -->
-<aside v-if="asideWidgets?.length" id="blog-aside" aria-label="辅助信息栏" :class="{ show: layoutStore.state === 'aside' }">
+<aside
+	v-if="asideWidgets?.length"
+	id="blog-aside"
+	ref="blog-aside"
+	tabindex="-1"
+	aria-label="辅助信息栏"
+	:class="{ show: layoutStore.state === 'aside' }"
+>
 	<TransitionGroup name="float-in">
 		<!-- 更换页面时相同 key 的组件不会更新 -->
 		<component :is="widget.comp" v-for="widget in widgets" :key="widget.name" />

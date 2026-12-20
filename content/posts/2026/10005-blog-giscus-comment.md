@@ -145,6 +145,8 @@ Twikoo 里的旧评论存在原服务里,切换到 Giscus 后不会显示。我�
 ::pic
 ---
 src: assets/blog_image/10005-01.webp
+width: 672
+height: 430
 caption: 接入后的评论区,未登录状态显示"使用 GitHub 登录"
 ---
 ::

@@ -6,6 +6,27 @@ const searchStore = useSearchStore()
 const { text } = useTextSelection()
 const debouncedSelection = refDebounced(text)
 const searchPreviewText = computed(() => debouncedSelection.value || searchStore.word || '搜索')
+
+const sidebarRef = useTemplateRef<HTMLElement>('blog-sidebar')
+const searchBtnRef = useTemplateRef<HTMLButtonElement>('search-btn')
+let previousFocus: HTMLElement | null = null
+
+watch(() => layoutStore.state, (state, prev) => {
+	if (state === 'sidebar') {
+		previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
+		void nextTick(() => searchBtnRef.value?.focus())
+	}
+	else if (prev === 'sidebar' && state === 'none' && previousFocus) {
+		const target = previousFocus
+		previousFocus = null
+		const active = document.activeElement
+		if (!active || active === document.body || sidebarRef.value?.contains(active))
+			void nextTick(() => target.focus())
+	}
+	else if (prev === 'sidebar') {
+		previousFocus = null
+	}
+})
 </script>
 
 <template>
@@ -16,11 +37,12 @@ const searchPreviewText = computed(() => debouncedSelection.value || searchStore
 />
 
 <!-- 不能用 Transition 实现弹出收起动画，因为半宽屏状态始终显示 -->
-<aside id="blog-sidebar" aria-label="侧边栏" :class="{ show: layoutStore.state === 'sidebar' }">
+<aside id="blog-sidebar" ref="blog-sidebar" aria-label="侧边栏" :class="{ show: layoutStore.state === 'sidebar' }">
 	<BlogHeader class="sidebar-header" to="/" />
 
 	<nav class="sidebar-nav scrollcheck-y" aria-label="主导航">
 		<button
+			ref="search-btn"
 			type="button"
 			class="search-btn sidebar-nav-item gradient-card"
 			aria-label="站内搜索"

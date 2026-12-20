@@ -12,16 +12,21 @@ const rawHtml = ref(escape(props.code))
 onMounted(async () => {
 	if (!props.language)
 		return
-	const [shiki, { getShikiOptions }] = await Promise.all([
-		shikiStore.load(),
-		import('~/shiki/options'),
-	])
-	await shikiStore.loadLang(props.language)
+	try {
+		const [shiki, { getShikiOptions }] = await Promise.all([
+			shikiStore.load(),
+			import('~/shiki/options'),
+		])
+		await shikiStore.loadLang(props.language)
 
-	rawHtml.value = shiki.codeToHtml(
-		props.code,
-		getShikiOptions(props.language, ['ignoreColorizedBrackets']),
-	)
+		rawHtml.value = shiki.codeToHtml(
+			props.code,
+			getShikiOptions(props.language, ['ignoreColorizedBrackets']),
+		)
+	}
+	catch {
+		// 离线或语言包加载失败时保留转义纯文本
+	}
 })
 </script>
 

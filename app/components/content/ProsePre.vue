@@ -55,29 +55,34 @@ function getIndent() {
 }
 
 onMounted(async () => {
-	const [shiki, { getShikiOptions }] = await Promise.all([
-		shikiStore.load(),
-		import('~/shiki/options'),
-	])
-	await shikiStore.loadLang(props.language)
-	// 处理 Markdown 高亮内代码块中的语言
-	// 加载 TeX 语言有概率导致 LaTeX 语言高亮炸掉
-	if (props.language === 'markdown' || props.language.startsWith('md')) {
-		const mdLangRegex = /^\s*`{3,}(\S+)/gm
-		const langs = Array
-			.from(props.code.matchAll(mdLangRegex), match => match[1])
-			.filter(lang => lang !== undefined)
-		await shikiStore.loadLang(...langs)
-	}
+	try {
+		const [shiki, { getShikiOptions }] = await Promise.all([
+			shikiStore.load(),
+			import('~/shiki/options'),
+		])
+		await shikiStore.loadLang(props.language)
+		// 处理 Markdown 高亮内代码块中的语言
+		// 加载 TeX 语言有概率导致 LaTeX 语言高亮炸掉
+		if (props.language === 'markdown' || props.language.startsWith('md')) {
+			const mdLangRegex = /^\s*`{3,}(\S+)/gm
+			const langs = Array
+				.from(props.code.matchAll(mdLangRegex), match => match[1])
+				.filter(lang => lang !== undefined)
+			await shikiStore.loadLang(...langs)
+		}
 
-	rawHtml.value = shiki.codeToHtml(
-		props.code.trimEnd(),
-		getShikiOptions(
-			props.language,
-			[compConf.value.enableIndentGuide ? 'ignoreRenderWhitespace' : 'ignoreRenderIndentGuides'],
-			{ meta: { indent: getIndent() } },
-		),
-	)
+		rawHtml.value = shiki.codeToHtml(
+			props.code.trimEnd(),
+			getShikiOptions(
+				props.language,
+				[compConf.value.enableIndentGuide ? 'ignoreRenderWhitespace' : 'ignoreRenderIndentGuides'],
+				{ meta: { indent: getIndent() } },
+			),
+		)
+	}
+	catch {
+		// 离线或 esm.sh 语言包加载失败时静默保留服务端转义的纯文本代码块
+	}
 })
 </script>
 
@@ -117,7 +122,9 @@ onMounted(async () => {
 
 	<button
 		v-if="collapsible"
+		type="button"
 		class="toggle-btn"
+		:aria-expanded="!isCollapsed"
 		:aria-label="isCollapsed ? '展开代码块' : '折叠代码块'"
 		@click="toggleCollapsed()"
 	>
@@ -125,6 +132,7 @@ onMounted(async () => {
 			class="toggle-icon"
 			:class="{ 'is-collapsed': isCollapsed }"
 			name="tabler:chevrons-up"
+			aria-hidden="true"
 		/>
 		<span>{{ rows }} lines, {{ props.code.length }} chars, {{ byteSize }}</span>
 	</button>
