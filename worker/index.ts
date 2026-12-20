@@ -62,6 +62,7 @@ export function createSecureResponse(
 	response: Response,
 	incomingOrigin?: string,
 	pagesOrigin?: string,
+	pathname?: string,
 ): Response {
 	const headers = new Headers(response.headers)
 	if (incomingOrigin && pagesOrigin) {
@@ -71,7 +72,7 @@ export function createSecureResponse(
 	}
 	applySecurityHeaders(headers)
 	applyContentSecurityPolicy(headers)
-	if (response.status >= 400 && !headers.has('X-Robots-Tag'))
+	if ((response.status >= 400 || pathname?.startsWith('/api/')) && !headers.has('X-Robots-Tag'))
 		headers.set('X-Robots-Tag', 'noindex, nofollow')
 	if (response.status >= 500)
 		headers.set('Cache-Control', 'no-store')
@@ -121,7 +122,7 @@ export default {
 			const originRequest = createOriginRequest(request, pagesOrigin)
 			const signal = AbortSignal.timeout(originTimeoutMs)
 			const response = await fetch(originRequest, getOriginFetchInit(url.pathname, signal))
-			return createSecureResponse(response, url.origin, pagesOrigin)
+			return createSecureResponse(response, url.origin, pagesOrigin, url.pathname)
 		}
 		catch (error) {
 			if (isTimeoutError(error))

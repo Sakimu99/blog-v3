@@ -111,6 +111,10 @@ describe('worker.fetch edge proxy contract', () => {
 			expect(res.status).toBe(200)
 			expectAllSecurityHeaders(res)
 			expect(res.headers.has('Content-Security-Policy-Report-Only')).toBe(false)
+			if (pathname.startsWith('/api/'))
+				expect(res.headers.get('X-Robots-Tag'), pathname).toBe('noindex, nofollow')
+			else
+				expect(res.headers.has('X-Robots-Tag'), pathname).toBe(false)
 			const init = fetchSpy.mock.calls[0]![1] as { cf?: { cacheEverything?: boolean } }
 			expect(init?.cf?.cacheEverything, pathname).toBe(true)
 			fetchSpy.mockRestore()
@@ -214,6 +218,7 @@ describe('worker.fetch /api/csp-report contract', () => {
 
 		const res204 = await worker.fetch(new Request(`${siteOrigin}${cspReportPath}`, {
 			method: 'POST',
+			headers: { 'Content-Type': 'application/reports+json' },
 			body: JSON.stringify([
 				{ type: 'csp-violation', body: { effectiveDirective: 'script-src', blockedURL: 'chrome-extension://noise/a.js', documentURL: `${siteOrigin}/` } },
 				{ type: 'csp-violation', body: { effectiveDirective: 'img-src', blockedURL: 'https://bad.example/p.png?secret=1#h', documentURL: `${siteOrigin}/archive?q=1` } },
@@ -222,6 +227,8 @@ describe('worker.fetch /api/csp-report contract', () => {
 		expect(res204.status).toBe(204)
 		expect(await res204.text()).toBe('')
 		expect(res204.headers.get('Cache-Control')).toBe('no-store')
+		expect(res204.headers.get('X-Robots-Tag')).toBe('noindex, nofollow')
+		expect(res204.headers.has('Access-Control-Allow-Origin')).toBe(false)
 		expectAllSecurityHeaders(res204)
 		expect(warn).toHaveBeenCalledTimes(1)
 		expect(JSON.parse(warn.mock.calls[0]![0] as string)).toEqual({
@@ -233,17 +240,32 @@ describe('worker.fetch /api/csp-report contract', () => {
 			disposition: 'report',
 		})
 
+		const res415 = await worker.fetch(new Request(`${siteOrigin}${cspReportPath}`, {
+			method: 'POST',
+			headers: { 'Content-Type': 'text/plain' },
+			body: '{"csp-report":{}}',
+		}), env)
+		expect(res415.status).toBe(415)
+		expect(res415.headers.get('X-Robots-Tag')).toBe('noindex, nofollow')
+		expectAllSecurityHeaders(res415)
+
 		const res413 = await worker.fetch(new Request(`${siteOrigin}${cspReportPath}`, {
 			method: 'POST',
+			headers: { 'Content-Type': 'application/csp-report' },
 			body: 'a'.repeat(8193),
 		}), env)
 		expect(res413.status).toBe(413)
+		expect(res413.headers.get('X-Robots-Tag')).toBe('noindex, nofollow')
 		expectAllSecurityHeaders(res413)
 
-		const res405 = await worker.fetch(new Request(`${siteOrigin}${cspReportPath}`, { method: 'GET' }), env)
-		expect(res405.status).toBe(405)
-		expect(res405.headers.get('Allow')).toBe('POST')
-		expectAllSecurityHeaders(res405)
+		for (const method of ['GET', 'OPTIONS']) {
+			const res405 = await worker.fetch(new Request(`${siteOrigin}${cspReportPath}`, { method }), env)
+			expect(res405.status, method).toBe(405)
+			expect(res405.headers.get('Allow')).toBe('POST')
+			expect(res405.headers.get('X-Robots-Tag')).toBe('noindex, nofollow')
+			expect(res405.headers.has('Access-Control-Allow-Origin')).toBe(false)
+			expectAllSecurityHeaders(res405)
+		}
 	})
 })
 
@@ -289,6 +311,8 @@ describe('worker.fetch /api/probes contract', () => {
 		expect(fullRes.status).toBe(200)
 		expectAllSecurityHeaders(fullRes)
 		expect(fullRes.headers.get('Cache-Control')).toBe('private, no-cache')
+		expect(fullRes.headers.get('X-Robots-Tag')).toBe('noindex, nofollow')
+		expect(fullRes.headers.has('Access-Control-Allow-Origin')).toBe(false)
 		const fullEtag = fullRes.headers.get('ETag')!
 		expect(fullEtag).toMatch(fullEtagPattern)
 		expect(batchSpy).toHaveBeenCalledTimes(1)
@@ -312,6 +336,7 @@ describe('worker.fetch /api/probes contract', () => {
 		expect(res304.status).toBe(304)
 		expect(await res304.text()).toBe('')
 		expect(res304.headers.get('ETag')).toBe(fullEtag)
+		expect(res304.headers.get('X-Robots-Tag')).toBe('noindex, nofollow')
 		expectAllSecurityHeaders(res304)
 
 		// Lite dashboard (?history=0): 2 statements per server
@@ -326,17 +351,22 @@ describe('worker.fetch /api/probes contract', () => {
 		expect(await headRes.text()).toBe('')
 		expect(headRes.headers.get('Content-Type')).toBe('application/json; charset=utf-8')
 		expect(headRes.headers.get('Cache-Control')).toBe('no-store')
+		expect(headRes.headers.get('X-Robots-Tag')).toBe('noindex, nofollow')
 		expectAllSecurityHeaders(headRes)
 		expect(firstSpy).toHaveBeenCalledTimes(1)
 
-		// Wrong method on /api/probes
-		const postRes = await worker.fetch(new Request(`${siteOrigin}/api/probes`, { method: 'POST' }), { DB: fakeDb })
-		expect(postRes.status).toBe(405)
-		expect(postRes.headers.get('Allow')).toBe('GET, HEAD')
-		expectAllSecurityHeaders(postRes)
+		// Wrong method on /api/probes (including OPTIONS -> 405, zero wildcard CORS)
+		for (const method of ['POST', 'OPTIONS']) {
+			const res405 = await worker.fetch(new Request(`${siteOrigin}/api/probes`, { method }), { DB: fakeDb })
+			expect(res405.status, method).toBe(405)
+			expect(res405.headers.get('Allow')).toBe('GET, HEAD')
+			expect(res405.headers.get('X-Robots-Tag')).toBe('noindex, nofollow')
+			expect(res405.headers.has('Access-Control-Allow-Origin')).toBe(false)
+			expectAllSecurityHeaders(res405)
+		}
 
-		// D1 error -> 503
-		vi.spyOn(console, 'error').mockImplementation(() => {})
+		// D1 error -> 503 with redacted error message in log
+		const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
 		const brokenDb = {
 			prepare: () => ({ bind: () => ({}) }),
 			batch: vi.fn().mockRejectedValueOnce(new Error('d1 offline')),
@@ -344,7 +374,9 @@ describe('worker.fetch /api/probes contract', () => {
 		const errRes = await worker.fetch(new Request(`${siteOrigin}/api/probes`), { DB: brokenDb })
 		expect(errRes.status).toBe(503)
 		expect(errRes.headers.get('Cache-Control')).toBe('no-store')
+		expect(errRes.headers.get('X-Robots-Tag')).toBe('noindex, nofollow')
 		expectAllSecurityHeaders(errRes)
+		expect(errSpy).toHaveBeenCalledWith('Probe dashboard query failed:', 'd1 offline')
 	})
 
 	it('enforces full heartbeat validation matrix and accepts valid metrics with 202', async () => {
@@ -374,10 +406,14 @@ describe('worker.fetch /api/probes contract', () => {
 		expect((await worker.fetch(new Request(`${siteOrigin}/api/probes/heartbeat/unknown-node`), env)).status).toBe(404)
 		expect((await worker.fetch(new Request(`${siteOrigin}/api/probes/heartbeat/unknown-node`, { method: 'POST' }), env)).status).toBe(404)
 
-		// Method & Content-Type checks on valid server
-		const getHb = await worker.fetch(new Request(`${siteOrigin}/api/probes/heartbeat/us-a`), env)
-		expect(getHb.status).toBe(405)
-		expect(getHb.headers.get('Allow')).toBe('POST')
+		// Method & Content-Type checks on valid server (including OPTIONS -> 405, zero wildcard CORS)
+		for (const method of ['GET', 'OPTIONS']) {
+			const res405 = await worker.fetch(new Request(`${siteOrigin}/api/probes/heartbeat/us-a`, { method }), env)
+			expect(res405.status, method).toBe(405)
+			expect(res405.headers.get('Allow')).toBe('POST')
+			expect(res405.headers.get('X-Robots-Tag')).toBe('noindex, nofollow')
+			expect(res405.headers.has('Access-Control-Allow-Origin')).toBe(false)
+		}
 
 		const badCt = await worker.fetch(new Request(`${siteOrigin}/api/probes/heartbeat/us-a`, {
 			method: 'POST',
@@ -437,6 +473,8 @@ describe('worker.fetch /api/probes contract', () => {
 		expect(ok.status).toBe(202)
 		expect(await ok.json()).toEqual({ accepted: true })
 		expect(ok.headers.get('Cache-Control')).toBe('no-store')
+		expect(ok.headers.get('X-Robots-Tag')).toBe('noindex, nofollow')
+		expect(ok.headers.has('Access-Control-Allow-Origin')).toBe(false)
 		expectAllSecurityHeaders(ok)
 		expect(inserted).toHaveLength(1)
 		expect(inserted[0]!.sql).toContain('INSERT INTO probe_metrics')

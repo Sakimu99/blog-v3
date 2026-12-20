@@ -61,6 +61,7 @@ const maxReportBytes = 8 * 1024
 const maxFieldLength = 256
 /** 浏览器扩展、翻译插件等产生的噪声，与站点自身无关 */
 const noiseSourcePattern = /^(?:chrome-extension|moz-extension|safari-extension|safari-web-extension|webkit-masked-url|about|edge):/i
+const allowedReportMimeTypes = new Set(['application/csp-report', 'application/reports+json', 'application/json'])
 
 const queryOrHashPattern = /[?#]/
 export interface CspViolation {
@@ -72,12 +73,31 @@ export interface CspViolation {
 	disposition: string
 }
 
-/** 只保留排查所需的字段，并截断长度/去掉查询串，避免把用户地址栏参数写进日志。 */
+function replaceControlChars(input: string): string {
+	let out = ''
+	let prevWasControl = false
+	for (let i = 0; i < input.length; i++) {
+		const code = input.charCodeAt(i)
+		if (code <= 0x1F || code === 0x7F) {
+			if (!prevWasControl) {
+				out += ' '
+				prevWasControl = true
+			}
+		}
+		else {
+			out += input[i]
+			prevWasControl = false
+		}
+	}
+	return out
+}
+
+/** 只保留排查所需的字段，并截断长度/去掉查询串与控制字符，避免日志注入或写入地址栏参数。 */
 function clean(value: unknown): string {
 	if (typeof value !== 'string')
 		return ''
 	const withoutQuery = value.split(queryOrHashPattern)[0] ?? ''
-	return withoutQuery.slice(0, maxFieldLength)
+	return replaceControlChars(withoutQuery).trim().slice(0, maxFieldLength)
 }
 
 function toViolation(raw: unknown): CspViolation | null {
@@ -116,28 +136,86 @@ export function parseCspReports(payload: unknown): CspViolation[] {
 function noContent(status = 204, extraHeaders?: HeadersInit): Response {
 	const headers = new Headers(extraHeaders)
 	headers.set('Cache-Control', 'no-store')
+	headers.set('X-Robots-Tag', 'noindex, nofollow')
 	applySecurityHeaders(headers)
 	return new Response(null, { status, headers })
 }
 
+function isAllowedReportContentType(contentType: string | null): boolean {
+	if (!contentType)
+		return false
+	const mime = contentType.split(';', 1)[0]?.trim().toLowerCase() ?? ''
+	return allowedReportMimeTypes.has(mime) || mime.endsWith('+json')
+}
+
+async function readBoundedText(request: Request, limit: number): Promise<
+	{ text: string, error: null }
+	| { text: null, error: 'too-large' | 'invalid' }
+> {
+	const declared = Number(request.headers.get('Content-Length') ?? 0)
+	if (Number.isFinite(declared) && declared > limit)
+		return { text: null, error: 'too-large' }
+
+	const reader = request.body?.getReader()
+	if (!reader)
+		return { text: '', error: null }
+
+	const chunks: Uint8Array[] = []
+	let total = 0
+
+	try {
+		while (true) {
+			const { done, value } = await reader.read()
+			if (done)
+				break
+			total += value.byteLength
+			if (total > limit) {
+				await reader.cancel()
+				return { text: null, error: 'too-large' }
+			}
+			chunks.push(value)
+		}
+	}
+	catch {
+		return { text: null, error: 'invalid' }
+	}
+	finally {
+		reader.releaseLock()
+	}
+
+	const bytes = new Uint8Array(total)
+	let offset = 0
+	for (const chunk of chunks) {
+		bytes.set(chunk, offset)
+		offset += chunk.byteLength
+	}
+	try {
+		return { text: new TextDecoder('utf-8', { fatal: true }).decode(bytes), error: null }
+	}
+	catch {
+		return { text: null, error: 'invalid' }
+	}
+}
+
 /**
  * 接收 CSP 违规报告，写入 Workers Logs（已开启 observability）。
- * 不落库、不回显；大小受限；无法解析的请求直接 204，避免被当作探测接口。
+ * 不落库、不回显；强制 MIME 与流式字节上限；无法解析的请求直接 204，避免被当作探测接口。
  */
 export async function handleCspReport(request: Request): Promise<Response> {
 	if (request.method !== 'POST')
 		return noContent(405, { Allow: 'POST' })
 
-	const declared = Number(request.headers.get('Content-Length') ?? 0)
-	if (declared > maxReportBytes)
-		return noContent(413)
+	if (!isAllowedReportContentType(request.headers.get('Content-Type')))
+		return noContent(415)
 
-	const text = await request.text()
-	if (text.length > maxReportBytes)
+	const body = await readBoundedText(request, maxReportBytes)
+	if (body.error === 'too-large')
 		return noContent(413)
+	if (body.error || !body.text)
+		return noContent()
 
 	try {
-		for (const violation of parseCspReports(JSON.parse(text)))
+		for (const violation of parseCspReports(JSON.parse(body.text)))
 			console.warn(JSON.stringify({ event: 'csp-violation', ...violation }))
 	}
 	catch {

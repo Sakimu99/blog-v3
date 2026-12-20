@@ -23,6 +23,7 @@ function createValidSiteFixture() {
 	writeFileSync(join(dir, '_nuxt/entry.test.css'), '@font-face{src:url(../fonts/InterVariable-latin.woff2)}@font-face{src:url(../fonts/JetBrainsMono-latin.woff2)}@media print{body{color:#000}}@media (prefers-reduced-motion:reduce){*{animation-duration:.01ms}}')
 
 	const pageHtml = (og: string, extra = '') => `<!doctype html><html><head>
+<link rel="icon" href="https://q.qlogo.cn/headimg_dl?dst_uin=2811363539&spec=5">
 <link rel="preload" as="image" href="/assets/bg/yuki-1280.webp" media="not all and (max-width: 768px)">
 <link rel="preload" as="image" href="/assets/bg/yuki-640.webp" media="(max-width: 768px)">
 <meta property="og:image" content="${og}">
@@ -57,6 +58,11 @@ function createValidSiteFixture() {
 <url><loc>https://blog.sakimu.com/archive</loc><lastmod>2026-08-02</lastmod></url>
 </urlset>`,
 	)
+	writeFileSync(
+		join(dir, 'robots.txt'),
+		'User-agent: *\nDisallow: /preview\nSitemap: https://blog.sakimu.com/sitemap.xml\n',
+	)
+	writeFileSync(join(dir, '404.html'), '<!doctype html><html><body><h1>404</h1></body></html>')
 	writeFileSync(
 		join(dir, 'atom.xml'),
 		`<feed xmlns="http://www.w3.org/2005/Atom"><entry><updated>2026-08-01T18:30:00.000Z</updated><content><![CDATA[<img src="https://blog.sakimu.com/assets/share/cover-post.jpg" />]]></content></entry></feed>`,
@@ -120,6 +126,36 @@ describe('verify-generated invariants', () => {
 			expect(errors.some(e => e.includes('Rendered IPX image exceeds budget'))).toBe(true)
 			expect(errors.some(e => e.includes('kurisu_back.jpg'))).toBe(true)
 			expect(errors.some(e => e.includes('#blog-panel'))).toBe(true)
+		}
+		finally {
+			rmSync(dir, { recursive: true, force: true })
+		}
+	})
+
+	it('catches dead sitemap URLs, broken robots.txt, missing 404.html, and missing local favicon', () => {
+		const dir = createValidSiteFixture()
+		try {
+			writeFileSync(
+				join(dir, 'sitemap.xml'),
+				`<urlset>
+<url><loc>https://blog.sakimu.com/</loc><lastmod>2026-08-02</lastmod></url>
+<url><loc>https://blog.sakimu.com/archive</loc><lastmod>2026-08-02</lastmod></url>
+<url><loc>https://blog.sakimu.com/nonexistent-page</loc></url>
+</urlset>`,
+			)
+			writeFileSync(join(dir, 'robots.txt'), 'User-agent: *\nAllow: /\n')
+			rmSync(join(dir, '404.html'))
+			writeFileSync(
+				join(dir, 'index.html'),
+				'<!doctype html><html><head><link rel="icon" href="/assets/missing-icon.svg"><link rel="preload" as="image" href="/assets/bg/yuki-1280.webp"><link rel="preload" as="image" href="/assets/bg/yuki-640.webp"><meta property="og:image" content="https://blog.sakimu.com/assets/share/default.jpg"><meta name="twitter:image" content="https://blog.sakimu.com/assets/share/default.jpg"><script type="module" src="/_nuxt/entry.test.js"></script></head><body><a href="#main-content" class="skip-link">Skip</a><main id="main-content"><h1>Title</h1></main></body></html>',
+			)
+
+			const errors = verifyGeneratedOutput(dir)
+			expect(errors.some(e => e.includes('does not resolve to generated HTML'))).toBe(true)
+			expect(errors.some(e => e.includes('robots.txt is missing Sitemap'))).toBe(true)
+			expect(errors.some(e => e.includes('robots.txt is missing Disallow: /preview'))).toBe(true)
+			expect(errors.some(e => e.includes('Missing generated 404.html'))).toBe(true)
+			expect(errors.some(e => e.includes('local favicon missing on disk'))).toBe(true)
 		}
 		finally {
 			rmSync(dir, { recursive: true, force: true })

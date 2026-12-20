@@ -30,6 +30,10 @@ const targetBlankAnchorRe = /<a\s[^>]*target="_blank"[^>]*>/gi
 const asideTocRe = /<aside\s[^>]*id="blog-aside"[^>]*>([\s\S]*?)<\/aside>/i
 const homeLastmodRe = /<loc>https:\/\/blog\.sakimu\.com\/<\/loc>\s*<lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/
 const archiveLastmodRe = /<loc>https:\/\/blog\.sakimu\.com\/archive<\/loc>\s*<lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/
+const sitemapLocRe = /<loc>([^<]+)<\/loc>/g
+const iconLinkTagRe = /<link\s[^>]*\brel="[^"]*\bicon\b[^"]*"[^>]*>/i
+const hrefAttrRe = /\bhref="([^"]+)"/i
+const leadingSlashesRe = /^\/+/
 const atomEntryRe = /<entry>[\s\S]*?<\/entry>/g
 
 /** 同时兼容本地（route/index.html）与 CI autoSubfolderIndex=false（route.html）。 */
@@ -186,7 +190,7 @@ export function verifyGeneratedOutput(publicDir: string, options: VerifyOptions 
 		}
 	}
 
-	// 5. Sitemap 守卫（R4）
+	// 5. Sitemap、robots.txt、404 与 favicon 守卫（R4 + R25）
 	const sitemapPath = join(publicDir, 'sitemap.xml')
 	if (!existsSync(sitemapPath)) {
 		errors.push('Missing generated sitemap.xml')
@@ -201,6 +205,49 @@ export function verifyGeneratedOutput(publicDir: string, options: VerifyOptions 
 			errors.push('sitemap.xml is missing <lastmod> for home page /')
 		if (!archiveLastmodRe.test(sitemap))
 			errors.push('sitemap.xml is missing <lastmod> for /archive')
+		for (const locMatch of sitemap.matchAll(sitemapLocRe)) {
+			const loc = locMatch[1]?.trim() ?? ''
+			if (!loc.startsWith('https://blog.sakimu.com/')) {
+				errors.push(`sitemap.xml contains unexpected origin URL: ${loc}`)
+				continue
+			}
+			const rawRoute = loc.slice('https://blog.sakimu.com'.length)
+			let route = rawRoute
+			try {
+				route = decodeURIComponent(rawRoute)
+			}
+			catch {
+				// 保留原始路径交由存在性校验报错
+			}
+			if (!resolveRouteHtmlPath(publicDir, route))
+				errors.push(`sitemap.xml <loc> does not resolve to generated HTML: ${loc}`)
+		}
+	}
+
+	const robotsPath = join(publicDir, 'robots.txt')
+	if (!existsSync(robotsPath)) {
+		errors.push('Missing generated robots.txt')
+	}
+	else {
+		const robots = readFileSync(robotsPath, 'utf8')
+		if (!robots.includes('Sitemap: https://blog.sakimu.com/sitemap.xml'))
+			errors.push('robots.txt is missing Sitemap: https://blog.sakimu.com/sitemap.xml')
+		if (!robots.includes('Disallow: /preview'))
+			errors.push('robots.txt is missing Disallow: /preview')
+	}
+
+	if (!existsSync(join(publicDir, '404.html')))
+		errors.push('Missing generated 404.html')
+
+	const iconTag = iconLinkTagRe.exec(homeHtml)?.[0]
+	const iconHref = iconTag ? hrefAttrRe.exec(iconTag)?.[1] : undefined
+	if (!iconHref) {
+		errors.push('Home HTML is missing <link rel="icon" href="...">')
+	}
+	else if (iconHref.startsWith('/')) {
+		const localIcon = join(publicDir, iconHref.replace(leadingSlashesRe, ''))
+		if (!existsSync(localIcon))
+			errors.push(`Home HTML local favicon missing on disk: ${iconHref}`)
 	}
 
 	// 5.5 Atom & OPML 订阅源守卫（R7）

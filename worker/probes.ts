@@ -72,11 +72,16 @@ export async function runD1Batch(
 	return results
 }
 
+function errorSummary(error: unknown): string {
+	return error instanceof Error ? error.message.slice(0, 200) : 'unknown_error'
+}
+
 function secureJson(body: unknown, status = 200, extraHeaders?: HeadersInit): Response {
 	const headers = new Headers(extraHeaders)
 	headers.set('Content-Type', 'application/json; charset=utf-8')
 	if (!headers.has('Cache-Control'))
 		headers.set('Cache-Control', 'no-store')
+	headers.set('X-Robots-Tag', 'noindex, nofollow')
 	applySecurityHeaders(headers)
 	return new Response(JSON.stringify(body), { status, headers })
 }
@@ -271,6 +276,7 @@ export async function handleProbeApi(request: Request, env: ProbeEnv): Promise<R
 				const headers = new Headers({
 					'ETag': etag,
 					'Cache-Control': 'private, no-cache',
+					'X-Robots-Tag': 'noindex, nofollow',
 				})
 				applySecurityHeaders(headers)
 				return new Response(null, { status: 304, headers })
@@ -281,7 +287,7 @@ export async function handleProbeApi(request: Request, env: ProbeEnv): Promise<R
 			})
 		}
 		catch (error) {
-			console.error('Probe dashboard query failed', error)
+			console.error('Probe dashboard query failed:', errorSummary(error))
 			return secureJson({ error: 'probe_data_unavailable' }, 503)
 		}
 	}
@@ -334,7 +340,7 @@ export async function handleProbeApi(request: Request, env: ProbeEnv): Promise<R
 			.run()
 	}
 	catch (error) {
-		console.error('Probe heartbeat insert failed', serverId, error)
+		console.error('Probe heartbeat insert failed:', serverId, errorSummary(error))
 		return secureJson({ error: 'probe_data_unavailable' }, 503)
 	}
 
@@ -345,6 +351,7 @@ function responseHeaders(): Headers {
 	const headers = new Headers({
 		'Content-Type': 'application/json; charset=utf-8',
 		'Cache-Control': 'no-store',
+		'X-Robots-Tag': 'noindex, nofollow',
 	})
 	applySecurityHeaders(headers)
 	return headers
@@ -550,7 +557,7 @@ export async function runNetworkProbes(env: ProbeEnv): Promise<void> {
 		await runD1Batch(env.DB, statements)
 	}
 	catch (error) {
-		console.error('Network probe batch insert failed', error)
+		console.error('Network probe batch insert failed:', errorSummary(error))
 	}
 }
 
@@ -563,6 +570,6 @@ export async function purgeExpiredProbeData(env: ProbeEnv): Promise<void> {
 		])
 	}
 	catch (error) {
-		console.error('Probe data retention purge failed', error)
+		console.error('Probe data retention purge failed:', errorSummary(error))
 	}
 }
