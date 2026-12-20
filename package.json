@@ -18,6 +18,7 @@
     "generate": "nuxt generate",
     "preview": "nuxt preview",
     "verify:generated": "tsx scripts/verify-generated",
+    "verify:runtime": "node scripts/verify-runtime.mjs",
     "worker:check": "wrangler deploy --dry-run --secrets-file .worker.secrets.example.json",
     "worker:deploy": "wrangler deploy",
     "worker:dev": "wrangler dev",

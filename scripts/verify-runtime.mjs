@@ -1,0 +1,488 @@
+/**
+ * 本地离线运行时验证脚本（零外部网络依赖）：
+ * 在 127.0.0.1 随机端口托管 .output/public，使用 playwright-core 验证桌面/移动端零横向溢出、
+ * CLS <= 0.05、零控制台/水合错误、搜索按需加载与错误重试、灯箱/抽屉/Tab 键盘无障碍、
+ * 减少动态效果与打印样式，以及完整 SPA 导航不加载 sqlite3.wasm。
+ */
+import { Buffer } from 'node:buffer'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { homedir } from 'node:os'
+import { extname, join, resolve } from 'node:path'
+import process from 'node:process'
+
+const publicDir = resolve(process.argv[2] || '.output/public')
+const routes = [
+	'/',
+	'/archive',
+	'/link',
+	'/tools',
+	'/servers',
+	'/2026/10003-terminal_better_macos',
+	'/2026/10004-weixin-hermes-bot',
+	'/2026/10005-blog-giscus-comment',
+]
+
+const mimeTypes = {
+	'.avif': 'image/avif',
+	'.css': 'text/css; charset=utf-8',
+	'.gif': 'image/gif',
+	'.html': 'text/html; charset=utf-8',
+	'.ico': 'image/x-icon',
+	'.jpeg': 'image/jpeg',
+	'.jpg': 'image/jpeg',
+	'.js': 'application/javascript; charset=utf-8',
+	'.json': 'application/json; charset=utf-8',
+	'.mjs': 'application/javascript; charset=utf-8',
+	'.opml': 'text/x-opml; charset=utf-8',
+	'.png': 'image/png',
+	'.svg': 'image/svg+xml',
+	'.txt': 'text/plain; charset=utf-8',
+	'.wasm': 'application/wasm',
+	'.webp': 'image/webp',
+	'.woff2': 'font/woff2',
+	'.xml': 'application/xml; charset=utf-8',
+}
+
+const trailingSlashPattern = /\/+$/
+const leadingSlashPattern = /^\/+/
+const chromiumDirPattern = /^chromium-(\d+)$/
+const headlessShellDirPattern = /^chromium_headless_shell-(\d+)$/
+const transparentGif = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64')
+
+function findChromiumExecutable(chromium) {
+	if (process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH && existsSync(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH))
+		return process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH
+
+	const defaultPath = chromium.executablePath()
+	if (defaultPath && existsSync(defaultPath))
+		return defaultPath
+
+	const cacheRoot = process.platform === 'win32'
+		? join(process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local'), 'ms-playwright')
+		: process.platform === 'darwin'
+			? join(homedir(), 'Library', 'Caches', 'ms-playwright')
+			: join(homedir(), '.cache', 'ms-playwright')
+
+	if (existsSync(cacheRoot)) {
+		const entries = readdirSync(cacheRoot, { withFileTypes: true }).filter(e => e.isDirectory()).map(e => e.name)
+		const fullBrowsers = entries
+			.map(name => ({ name, rev: Number(chromiumDirPattern.exec(name)?.[1] ?? -1) }))
+			.filter(item => item.rev >= 0)
+			.sort((a, b) => b.rev - a.rev)
+
+		for (const item of fullBrowsers) {
+			const relCandidates = process.platform === 'win32'
+				? ['chrome-win64/chrome.exe', 'chrome-win/chrome.exe']
+				: process.platform === 'darwin'
+					? ['chrome-mac-arm64/Chromium.app/Contents/MacOS/Chromium', 'chrome-mac/Chromium.app/Contents/MacOS/Chromium']
+					: ['chrome-linux/chrome']
+			for (const rel of relCandidates) {
+				const full = join(cacheRoot, item.name, rel)
+				if (existsSync(full))
+					return full
+			}
+		}
+
+		const shells = entries
+			.map(name => ({ name, rev: Number(headlessShellDirPattern.exec(name)?.[1] ?? -1) }))
+			.filter(item => item.rev >= 0)
+			.sort((a, b) => b.rev - a.rev)
+
+		for (const item of shells) {
+			const rel = process.platform === 'win32'
+				? 'chrome-headless-shell-win64/chrome-headless-shell.exe'
+				: 'chrome-linux/headless_shell'
+			const full = join(cacheRoot, item.name, rel)
+			if (existsSync(full))
+				return full
+		}
+	}
+
+	return undefined
+}
+
+function resolveStaticFile(pathname) {
+	const decoded = decodeURIComponent(pathname)
+	const clean = decoded.replace(leadingSlashPattern, '').replace(trailingSlashPattern, '')
+	const candidates = clean
+		? [join(publicDir, clean), join(publicDir, clean, 'index.html'), join(publicDir, `${clean}.html`)]
+		: [join(publicDir, 'index.html')]
+
+	for (const candidate of candidates) {
+		const full = resolve(candidate)
+		if (!full.startsWith(publicDir))
+			continue
+		if (existsSync(full) && statSync(full).isFile())
+			return full
+	}
+	return null
+}
+
+function createMockProbesPayload() {
+	const now = Date.now()
+	return {
+		generatedAt: now,
+		historyHours: 24,
+		servers: [
+			{
+				id: 'us-a',
+				name: 'Advin 密苏里州',
+				region: '美国',
+				online: true,
+				latencyMs: 38.4,
+				lastNetworkCheck: now - 5_000,
+				lastHeartbeat: now - 8_000,
+				metrics: {
+					cpuPercent: 24.5,
+					memoryPercent: 52.0,
+					memoryUsedBytes: 2_147_483_648,
+					memoryTotalBytes: 4_294_967_296,
+					diskPercent: 31.2,
+					diskUsedBytes: 15_000_000_000,
+					diskTotalBytes: 48_000_000_000,
+					load1: 0.48,
+					uptimeSeconds: 172_800,
+				},
+				history: {
+					metrics: [
+						{ at: now - 3_600_000, cpuPercent: 18, memoryPercent: 49, diskPercent: 31 },
+						{ at: now - 1_800_000, cpuPercent: 22, memoryPercent: 51, diskPercent: 31.1 },
+						{ at: now - 8_000, cpuPercent: 24.5, memoryPercent: 52, diskPercent: 31.2 },
+					],
+					network: [
+						{ at: now - 3_600_000, reachable: true, latencyMs: 36.1 },
+						{ at: now - 5_000, reachable: true, latencyMs: 38.4 },
+					],
+				},
+			},
+		],
+	}
+}
+
+async function attachOfflineRoutes(context, origin, options = {}) {
+	await context.route('**/*', async (route) => {
+		const req = route.request()
+		const url = req.url()
+		if (url.startsWith(`${origin}/api/probes`)) {
+			await route.fulfill({
+				status: 200,
+				contentType: 'application/json; charset=utf-8',
+				body: JSON.stringify(createMockProbesPayload()),
+			})
+			return
+		}
+		if (options.failSearch && url.startsWith(`${origin}/api/search.json`)) {
+			await route.abort()
+			return
+		}
+		if (url.startsWith(origin)) {
+			await route.continue()
+			return
+		}
+		if (req.resourceType() === 'image') {
+			await route.fulfill({ status: 200, contentType: 'image/gif', body: transparentGif })
+			return
+		}
+		if (req.resourceType() === 'script') {
+			const body = url.includes('esm.sh/shiki/langs') ? 'export const bundledLanguages = {};' : ''
+			await route.fulfill({ status: 200, contentType: 'application/javascript; charset=utf-8', body })
+			return
+		}
+		if (req.resourceType() === 'stylesheet') {
+			await route.fulfill({ status: 200, contentType: 'text/css; charset=utf-8', body: '' })
+			return
+		}
+		await route.fulfill({ status: 204, body: '' })
+	})
+}
+
+async function startStaticServer() {
+	const server = createServer((req, res) => {
+		const url = new URL(req.url || '/', 'http://127.0.0.1')
+		const filePath = resolveStaticFile(url.pathname)
+		if (!filePath) {
+			res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' })
+			res.end('Not Found')
+			return
+		}
+		const contentType = mimeTypes[extname(filePath).toLowerCase()] || 'application/octet-stream'
+		res.writeHead(200, { 'Content-Type': contentType })
+		res.end(readFileSync(filePath))
+	})
+
+	await new Promise(resolveListen => server.listen(0, '127.0.0.1', resolveListen))
+	const address = server.address()
+	return { server, origin: `http://127.0.0.1:${address.port}` }
+}
+
+async function main() {
+	if (!existsSync(join(publicDir, 'index.html'))) {
+		console.error(`verify:runtime failed: missing ${join(publicDir, 'index.html')} (run pnpm generate first)`)
+		process.exit(1)
+	}
+
+	const { chromium } = await import('playwright-core')
+	const executablePath = findChromiumExecutable(chromium)
+	if (!executablePath) {
+		console.error('verify:runtime failed: Chromium binary not found (set PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH or install Playwright Chromium)')
+		process.exit(1)
+	}
+
+	const { server, origin } = await startStaticServer()
+	const browser = await chromium.launch({ executablePath })
+	const failures = []
+
+	try {
+		// 1. Desktop & mobile CWV (CLS <= 0.05), zero overflow, zero console/page/hydration errors
+		for (const [vpName, viewport] of [['desktop', { width: 1440, height: 900 }], ['mobile', { width: 390, height: 844 }]]) {
+			const context = await browser.newContext({ viewport })
+			await attachOfflineRoutes(context, origin)
+			const page = await context.newPage()
+			await page.addInitScript(() => {
+				globalThis.__cls = 0
+				new PerformanceObserver((list) => {
+					for (const entry of list.getEntries()) {
+						if (!entry.hadRecentInput)
+							globalThis.__cls += entry.value
+					}
+				}).observe({ type: 'layout-shift', buffered: true })
+			})
+
+			for (const routePath of routes) {
+				const consoleErrors = []
+				const pageErrors = []
+				let eagerSearchHits = 0
+				const onConsole = (msg) => {
+					if (msg.type() === 'error' || msg.text().toLowerCase().includes('hydration'))
+						consoleErrors.push(`${msg.type()}: ${msg.text()}`)
+				}
+				const onPageError = err => pageErrors.push(String(err))
+				const onRequest = (req) => {
+					const u = req.url().toLowerCase()
+					if (u.includes('sqlite') || u.includes('sql_dump') || u.includes('/api/search.json'))
+						eagerSearchHits++
+				}
+				page.on('console', onConsole)
+				page.on('pageerror', onPageError)
+				page.on('request', onRequest)
+
+				await page.goto(`${origin}${routePath}`, { waitUntil: 'networkidle' })
+				await page.waitForTimeout(150)
+
+				const stats = await page.evaluate(() => ({
+					ovfX: Math.max(0, document.documentElement.scrollWidth - window.innerWidth),
+					cls: Number((globalThis.__cls || 0).toFixed(4)),
+				}))
+
+				if (stats.ovfX > 0)
+					failures.push(`${vpName} ${routePath}: horizontal overflow ${stats.ovfX}px`)
+				if (stats.cls > 0.05)
+					failures.push(`${vpName} ${routePath}: CLS ${stats.cls} > 0.05`)
+				if (eagerSearchHits > 0)
+					failures.push(`${vpName} ${routePath}: eager search/sqlite fetch (${eagerSearchHits})`)
+				if (consoleErrors.length)
+					failures.push(`${vpName} ${routePath}: console errors ${consoleErrors.join('; ')}`)
+				if (pageErrors.length)
+					failures.push(`${vpName} ${routePath}: page errors ${pageErrors.join('; ')}`)
+
+				page.off('console', onConsole)
+				page.off('pageerror', onPageError)
+				page.off('request', onRequest)
+			}
+			await context.close()
+		}
+
+		// 2. Mobile root fixed layout + drawer focus management & Escape restoration
+		{
+			const context = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' })
+			await attachOfflineRoutes(context, origin)
+			const page = await context.newPage()
+			await page.goto(`${origin}/`, { waitUntil: 'networkidle' })
+			const layout = await page.evaluate(() => {
+				const skip = document.querySelector('.skip-link')
+				const panel = document.querySelector('#blog-panel')
+				const shell = document.querySelector('#layout-shell')
+				return {
+					skipPos: getComputedStyle(skip).position,
+					skipBottom: Math.round(skip.getBoundingClientRect().bottom),
+					panelPos: getComputedStyle(panel).position,
+					panelZ: getComputedStyle(panel).zIndex,
+					panelBottom: Math.round(panel.getBoundingClientRect().bottom),
+					shellTop: Math.round(shell.getBoundingClientRect().top),
+				}
+			})
+			if (layout.skipPos !== 'fixed' || layout.skipBottom > 0)
+				failures.push(`Mobile .skip-link broken: ${JSON.stringify(layout)}`)
+			if (layout.panelPos !== 'fixed' || layout.panelZ !== '100' || layout.panelBottom > 844)
+				failures.push(`Mobile #blog-panel broken: ${JSON.stringify(layout)}`)
+			if (layout.shellTop !== 0)
+				failures.push(`Mobile #layout-shell top shifted: ${layout.shellTop}`)
+
+			const toggleBtn = page.locator('#blog-panel button.toggle-sidebar')
+			await toggleBtn.focus()
+			await toggleBtn.click()
+			await page.waitForTimeout(150)
+			const drawerState = await page.evaluate(() => ({
+				open: document.querySelector('#blog-sidebar')?.classList.contains('show'),
+				focusInside: document.querySelector('#blog-sidebar')?.contains(document.activeElement),
+				expanded: document.querySelector('#blog-panel button.toggle-sidebar')?.getAttribute('aria-expanded'),
+			}))
+			if (!drawerState.open || !drawerState.focusInside || drawerState.expanded !== 'true')
+				failures.push(`Mobile drawer open/focus failed: ${JSON.stringify(drawerState)}`)
+
+			await page.keyboard.press('Escape')
+			await page.waitForTimeout(150)
+			const afterEsc = await page.evaluate(() => ({
+				open: document.querySelector('#blog-sidebar')?.classList.contains('show'),
+				restored: document.activeElement?.classList.contains('toggle-sidebar'),
+			}))
+			if (afterEsc.open || !afterEsc.restored)
+				failures.push(`Mobile drawer Escape/focus restore failed: ${JSON.stringify(afterEsc)}`)
+			await context.close()
+		}
+
+		// 3. Search on-demand /api/search.json + cached reopen + offline failure/retry (0 sqlite WASM)
+		{
+			const searchState = { failSearch: true }
+			const context = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+			await attachOfflineRoutes(context, origin, searchState)
+			const page = await context.newPage()
+			let wasmHits = 0
+			page.on('request', (req) => {
+				if (req.url().toLowerCase().includes('sqlite') || req.url().includes('sql_dump'))
+					wasmHits++
+			})
+			await page.goto(`${origin}/`, { waitUntil: 'networkidle' })
+			await page.click('button.search-btn')
+			await page.waitForSelector('[role="dialog"] [role="alert"]', { timeout: 5000 })
+			searchState.failSearch = false
+			await page.click('[role="dialog"] button.retry-btn')
+			await page.fill('[role="dialog"] input.search-input', 'Giscus')
+			await page.waitForSelector('#search-results-list [role="option"]', { timeout: 5000 })
+			const retryCount = await page.locator('#search-results-list [role="option"]').count()
+			if (retryCount < 1)
+				failures.push('Search retry recovery returned 0 results')
+
+			await page.keyboard.press('Escape')
+			await page.waitForTimeout(250)
+			await page.click('button.search-btn')
+			await page.fill('[role="dialog"] input.search-input', 'Hermes')
+			await page.waitForSelector('#search-results-list [role="option"]', { timeout: 5000 })
+			if (wasmHits > 0)
+				failures.push(`Search unexpectedly fetched sqlite/sql_dump (${wasmHits})`)
+			await context.close()
+		}
+
+		// 4. Lightbox, Tabs, /servers a11y, reduced-motion, @media print & full SPA nav
+		{
+			const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' })
+			await attachOfflineRoutes(context, origin)
+			const page = await context.newPage()
+
+			// Reduced motion check
+			await page.goto(`${origin}/`, { waitUntil: 'networkidle' })
+			const transitionDur = await page.evaluate(() =>
+				Number.parseFloat(getComputedStyle(document.querySelector('.article-card') || document.body).transitionDuration),
+			)
+			if (transitionDur > 0.001)
+				failures.push(`prefers-reduced-motion transitionDuration not clamped: ${transitionDur}s`)
+
+			// Lightbox & ProsePre keyboard a11y
+			await page.goto(`${origin}/2026/10003-terminal_better_macos`, { waitUntil: 'networkidle' })
+			const coverTab = await page.locator('.post-cover img').first().getAttribute('tabindex')
+			if (coverTab !== null)
+				failures.push(`PostHeader .post-cover should not be tabbable (tabindex=${coverTab})`)
+
+			const bodyImg = page.locator('article figure.image img[role="button"][tabindex="0"]').first()
+			await bodyImg.focus()
+			await page.keyboard.press('Enter')
+			await page.waitForSelector('[role="dialog"][aria-modal="true"][aria-label="图片预览"]', { timeout: 5000 })
+			await page.waitForTimeout(100)
+			const lbFocus = await page.evaluate(() => document.activeElement?.getAttribute('aria-label'))
+			await page.keyboard.press('Tab')
+			const lbTrap = await page.evaluate(() => document.activeElement?.getAttribute('aria-label'))
+			await page.keyboard.press('Escape')
+			await page.waitForTimeout(150)
+			const lbRestored = await page.evaluate(() => document.activeElement?.tagName)
+			if (lbFocus !== '关闭灯箱' || lbTrap !== '关闭灯箱' || lbRestored !== 'IMG')
+				failures.push(`Lightbox keyboard a11y failed: focus=${lbFocus}, trap=${lbTrap}, restored=${lbRestored}`)
+
+			// /link WAI-ARIA Tabs + relative myFeed
+			await page.goto(`${origin}/link`, { waitUntil: 'networkidle' })
+			await page.locator('[role="tablist"] [role="tab"]').nth(0).focus()
+			await page.keyboard.press('ArrowRight')
+			const tab2Selected = await page.locator('[role="tablist"] [role="tab"]').nth(1).getAttribute('aria-selected')
+			const myFeedHref = await page.locator('.link-tab a.feed-card').getAttribute('href')
+			if (tab2Selected !== 'true' || myFeedHref !== '/')
+				failures.push(`/link Tabs or myFeed check failed: tab2=${tab2Selected}, href=${myFeedHref}`)
+
+			// /servers progressbar & SVG summary a11y
+			await page.goto(`${origin}/servers`, { waitUntil: 'networkidle' })
+			const serversA11y = await page.evaluate(() => {
+				const bars = Array.from(document.querySelectorAll('[role="progressbar"]'))
+				const hasVal = bars.some(b => b.getAttribute('aria-valuenow') === '25')
+				const svgLabel = document.querySelector('.trend-chart svg[role="img"]')?.getAttribute('aria-label') || ''
+				return { barCount: bars.length, hasVal, svgLabel }
+			})
+			if (serversA11y.barCount < 3 || !serversA11y.hasVal || !serversA11y.svgLabel.includes('个样本'))
+				failures.push(`/servers a11y check failed: ${JSON.stringify(serversA11y)}`)
+
+			// @media print check on post page
+			await page.goto(`${origin}/2026/10005-blog-giscus-comment`, { waitUntil: 'networkidle' })
+			await page.emulateMedia({ media: 'print' })
+			const printOk = await page.evaluate(() => {
+				const hidden = ['.site-scene', '#blog-sidebar', '#blog-aside', '#blog-panel', '.skip-link', '.blog-footer', '.z-comment', '.surround-post']
+				const allHidden = hidden.every((sel) => {
+					const el = document.querySelector(sel)
+					return !el || getComputedStyle(el).display === 'none'
+				})
+				const bg = getComputedStyle(document.querySelector('#main-content')).backgroundColor
+				return allHidden && bg === 'rgb(255, 255, 255)'
+			})
+			if (!printOk)
+				failures.push('@media print check failed')
+
+			// Full SPA navigation -> 0 sqlite/sql_dump requests
+			await page.emulateMedia({ media: 'screen' })
+			let spaWasmHits = 0
+			page.on('request', (req) => {
+				if (req.url().toLowerCase().includes('sqlite') || req.url().includes('sql_dump'))
+					spaWasmHits++
+			})
+			await page.goto(`${origin}/`, { waitUntil: 'networkidle' })
+			for (const [sel, expected] of [
+				['a[href="/archive"]', '/archive'],
+				['a[href="/2026/10004-weixin-hermes-bot"]', '/2026/10004-weixin-hermes-bot'],
+				['a[href="/link"]', '/link'],
+				['a[href="/tools"]', '/tools'],
+				['a[href="/servers"]', '/servers'],
+				['aside#blog-sidebar a[href="/"]', '/'],
+			]) {
+				await page.locator(sel).first().click()
+				await page.waitForURL(`${origin}${expected}`, { timeout: 8000 })
+			}
+			if (spaWasmHits > 0)
+				failures.push(`Full SPA navigation unexpectedly fetched sqlite/sql_dump (${spaWasmHits})`)
+
+			await context.close()
+		}
+	}
+	finally {
+		await browser.close()
+		server.close()
+	}
+
+	if (failures.length > 0) {
+		console.error(`verify:runtime failed with ${failures.length} error(s):`)
+		for (const item of failures)
+			console.error(`  - ${item}`)
+		process.exit(1)
+	}
+	console.info(`verify:runtime passed (${publicDir}, ${routes.length} routes x desktop/mobile + a11y/search/print/SPA)`)
+}
+
+main().catch((err) => {
+	console.error(err)
+	process.exit(1)
+})
