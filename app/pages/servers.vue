@@ -6,6 +6,12 @@ import type {
 	ProbeServerSnapshot,
 } from '~~/shared/server-probes'
 import { probeServers } from '~~/shared/server-probes'
+import {
+	isSnapshotStale,
+	nextPollDelayMs,
+	PROBE_FETCH_TIMEOUT_MS,
+	shouldRefreshOnResume,
+} from '~~/shared/utils/probe-dashboard'
 
 const appConfig = useAppConfig()
 const layoutStore = useLayoutStore()
@@ -21,10 +27,18 @@ const requestState = ref<'loading' | 'ready' | 'error'>('loading')
 const refreshing = ref(false)
 const historyLoaded = ref(false)
 const historyLoading = ref(false)
+const consecutiveFailures = ref(0)
+const nowTick = ref(Date.now())
 let refreshTimer: number | undefined
+let activeController: AbortController | undefined
+let unmounted = false
 let historyRefreshCount = 0
 let historyRefreshQueued = false
 const historyRefreshMinutes = 30
+
+const isStale = computed(() =>
+	isSnapshotStale(dashboard.value?.generatedAt, nowTick.value) || (dashboard.value !== null && consecutiveFailures.value > 0),
+)
 
 const servers = computed<ProbeServerSnapshot[]>(() => probeServers.map((server) => {
 	const snapshot = dashboard.value?.servers.find(item => item.id === server.id)
@@ -48,7 +62,7 @@ const unknownCount = computed(() => servers.value.filter(server => server.online
 const metricsPendingCount = computed(() => servers.value.filter(server => server.metrics === null).length)
 
 const overallLabel = computed(() => {
-	if (requestState.value === 'error')
+	if (requestState.value === 'error' && !dashboard.value)
 		return '数据暂不可用'
 	if (offlineCount.value > 0)
 		return '有节点未响应'
@@ -56,10 +70,31 @@ const overallLabel = computed(() => {
 		return '部分节点待接入'
 	if (metricsPendingCount.value > 0)
 		return '部分采集器待接入'
-	return '运行正常'
+	return isStale.value ? '数据待更新' : '运行正常'
 })
 
+function scheduleNextPoll() {
+	if (unmounted)
+		return
+	if (refreshTimer !== undefined)
+		window.clearTimeout(refreshTimer)
+
+	const delay = nextPollDelayMs(consecutiveFailures.value)
+	refreshTimer = window.setTimeout(() => {
+		if (unmounted)
+			return
+		if (document.hidden) {
+			scheduleNextPoll()
+			return
+		}
+		historyRefreshCount++
+		void refreshDashboard(historyLoaded.value && historyRefreshCount % historyRefreshMinutes === 0)
+	}, delay)
+}
+
 async function refreshDashboard(includeHistory = false) {
+	if (unmounted)
+		return
 	if (refreshing.value) {
 		if (includeHistory && !historyLoading.value)
 			historyRefreshQueued = true
@@ -69,13 +104,20 @@ async function refreshDashboard(includeHistory = false) {
 	refreshing.value = true
 	if (includeHistory)
 		historyLoading.value = true
+
+	const controller = new AbortController()
+	activeController = controller
+	const timeoutId = window.setTimeout(() => controller.abort(), PROBE_FETCH_TIMEOUT_MS)
+
 	try {
 		const endpoint = includeHistory ? '/api/probes' : '/api/probes?history=0'
-		const response = await fetch(endpoint, { cache: 'no-store' })
+		const response = await fetch(endpoint, { cache: 'no-store', signal: controller.signal })
 		if (!response.ok)
 			throw new Error('监控接口暂不可用')
 
 		const latest = await response.json() as ProbeDashboardResponse
+		if (unmounted)
+			return
 		if (includeHistory || !dashboard.value) {
 			dashboard.value = latest
 			if (includeHistory)
@@ -91,32 +133,54 @@ async function refreshDashboard(includeHistory = false) {
 				})),
 			}
 		}
+		nowTick.value = Date.now()
+		consecutiveFailures.value = 0
 		requestState.value = 'ready'
 	}
 	catch {
+		if (unmounted)
+			return
+		nowTick.value = Date.now()
+		consecutiveFailures.value++
 		requestState.value = 'error'
 	}
 	finally {
-		refreshing.value = false
-		historyLoading.value = false
-		if (historyRefreshQueued) {
-			historyRefreshQueued = false
-			void refreshDashboard(true)
+		window.clearTimeout(timeoutId)
+		if (activeController === controller)
+			activeController = undefined
+		if (!unmounted) {
+			refreshing.value = false
+			historyLoading.value = false
+			if (historyRefreshQueued) {
+				historyRefreshQueued = false
+				void refreshDashboard(true)
+			}
+			else {
+				scheduleNextPoll()
+			}
 		}
 	}
 }
 
+function onVisibilityChange() {
+	if (document.hidden || unmounted)
+		return
+	nowTick.value = Date.now()
+	if (shouldRefreshOnResume(dashboard.value?.generatedAt, nowTick.value))
+		void refreshDashboard(false)
+}
+
 onMounted(() => {
+	document.addEventListener('visibilitychange', onVisibilityChange)
 	void refreshDashboard()
-	refreshTimer = window.setInterval(() => {
-		historyRefreshCount++
-		void refreshDashboard(historyLoaded.value && historyRefreshCount % historyRefreshMinutes === 0)
-	}, 60_000)
 })
 
 onBeforeUnmount(() => {
+	unmounted = true
+	document.removeEventListener('visibilitychange', onVisibilityChange)
+	activeController?.abort()
 	if (refreshTimer !== undefined)
-		window.clearInterval(refreshTimer)
+		window.clearTimeout(refreshTimer)
 })
 
 function statusLabel(online: boolean | null): string {
@@ -267,9 +331,9 @@ function onDetailsToggle(event: Event) {
 
 			<div class="status-hero-footer">
 				<div class="overall-state">
-					<span class="state-light" :class="{ 'is-down': offlineCount > 0, 'is-waiting': unknownCount === servers.length || requestState === 'error' }" />
+					<span class="state-light" :class="{ 'is-down': offlineCount > 0, 'is-waiting': unknownCount === servers.length || isStale || requestState === 'error' }" />
 					<strong>{{ overallLabel }}</strong>
-					<span>{{ dashboard ? `更新于 ${formatTime(dashboard.generatedAt)}` : '等待首次同步' }}</span>
+					<span>{{ dashboard ? `更新于 ${formatTime(dashboard.generatedAt)}${isStale ? '（可能已过期）' : ''}` : '等待首次同步' }}</span>
 				</div>
 				<button
 					class="refresh-button"
@@ -283,13 +347,23 @@ function onDetailsToggle(event: Event) {
 			</div>
 		</header>
 
-		<div v-if="requestState === 'error'" class="status-notice reading-card" role="status">
+		<div v-if="requestState === 'error' && dashboard" class="status-notice reading-card" role="status">
+			<Icon name="tabler:cloud-off" aria-hidden="true" />
+			<div>
+				<strong>自动刷新失败（已连续 {{ consecutiveFailures }} 次）</strong>
+				<p>当前展示 {{ formatTime(dashboard.generatedAt) }} 的缓存快照，稍后将按退避间隔自动重试。</p>
+			</div>
+			<button type="button" :disabled="refreshing" @click="refreshNow">
+				重试
+			</button>
+		</div>
+		<div v-else-if="requestState === 'error'" class="status-notice reading-card" role="status">
 			<Icon name="tabler:cloud-off" aria-hidden="true" />
 			<div>
 				<strong>监控数据暂不可用</strong>
-				<p>稍后会自动重试；如果这是第一次打开，采集服务可能还未完成接入。</p>
+				<p>稍后将按退避间隔自动重试；如果这是第一次打开，采集服务可能还未完成接入。</p>
 			</div>
-			<button type="button" @click="refreshNow">
+			<button type="button" :disabled="refreshing" @click="refreshNow">
 				重试
 			</button>
 		</div>
