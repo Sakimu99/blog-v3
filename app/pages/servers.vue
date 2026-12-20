@@ -111,7 +111,7 @@ async function refreshDashboard(includeHistory = false) {
 
 	try {
 		const endpoint = includeHistory ? '/api/probes' : '/api/probes?history=0'
-		const response = await fetch(endpoint, { cache: 'no-store', signal: controller.signal })
+		const response = await fetch(endpoint, { cache: 'no-cache', signal: controller.signal })
 		if (!response.ok)
 			throw new Error('监控接口暂不可用')
 

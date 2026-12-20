@@ -12,7 +12,7 @@ const {
 	rewriteOriginLocation,
 } = await import('../../worker/index')
 
-const { handleProbeApi } = await import('../../worker/probes')
+const { etagMatches, handleProbeApi } = await import('../../worker/probes')
 
 const pagesOrigin = 'https://blog-v3-ac6.pages.dev'
 const siteOrigin = 'https://blog.sakimu.com'
@@ -167,5 +167,70 @@ describe('worker probe API hardening', () => {
 		)
 		expect(res.status).toBe(401)
 		expect(res.headers.get('Cache-Control')).toBe('no-store')
+	})
+
+	it('batches GET /api/probes in 1 D1 roundtrip, reverses DESC history, and returns 304 on matching ETag', async () => {
+		const now = Date.now()
+		const metricRowNew = {
+			recorded_at: now - 10_000,
+			cpu_percent: 25,
+			memory_used_bytes: 512,
+			memory_total_bytes: 1024,
+			disk_used_bytes: 2048,
+			disk_total_bytes: 4096,
+			load_1: 0.5,
+			uptime_seconds: 1000,
+		}
+		const metricRowOld = { ...metricRowNew, recorded_at: now - 70_000, cpu_percent: 15 }
+		const netRow = { recorded_at: now - 5_000, reachable: 1, latency_ms: 30 }
+
+		const batchSpy = vi.fn(async (stmts: Array<{ sql: string, args: unknown[] }>) => {
+			return stmts.map((stmt) => {
+				if (stmt.args[0] !== 'us-a')
+					return { results: [] }
+				if (stmt.sql.includes('probe_metrics') && stmt.sql.includes('LIMIT 1500'))
+					return { results: [metricRowNew, metricRowOld] }
+				if (stmt.sql.includes('probe_metrics'))
+					return { results: [metricRowNew] }
+				if (stmt.sql.includes('probe_network'))
+					return { results: [netRow] }
+				return { results: [] }
+			})
+		})
+		const fakeDb = {
+			prepare(sql: string) {
+				return {
+					bind(...args: unknown[]) {
+						return { sql, args }
+					},
+				}
+			},
+			batch: batchSpy,
+		} as unknown as D1Database
+
+		const res1 = await handleProbeApi(new Request(`${siteOrigin}/api/probes`), { DB: fakeDb })
+		expect(res1.status).toBe(200)
+		expect(batchSpy).toHaveBeenCalledTimes(1)
+		expect(res1.headers.get('Cache-Control')).toBe('private, no-cache')
+		const etag = res1.headers.get('ETag')
+		expect(etag).toMatch(/^W\/"probes-full-[0-9a-f]{8}"$/)
+
+		const payload = await res1.json() as { servers: Array<{ id: string, history: { metrics: Array<{ at: number }> } }> }
+		const usA = payload.servers.find(s => s.id === 'us-a')
+		// DESC LIMIT 1500 reversed -> chronological ascending (old before new)
+		expect(usA?.history.metrics.map(m => m.at)).toEqual([metricRowOld.recorded_at, metricRowNew.recorded_at])
+
+		// Second poll with matching If-None-Match -> 304 Not Modified (0 bytes)
+		const res304 = await handleProbeApi(new Request(`${siteOrigin}/api/probes`, {
+			headers: { 'If-None-Match': etag! },
+		}), { DB: fakeDb })
+		expect(res304.status).toBe(304)
+		expect(await res304.text()).toBe('')
+		expect(res304.headers.get('ETag')).toBe(etag)
+		expect(res304.headers.get('Cache-Control')).toBe('private, no-cache')
+
+		expect(etagMatches(`"other", ${etag}`, etag!)).toBe(true)
+		expect(etagMatches('*', etag!)).toBe(true)
+		expect(etagMatches('"other"', etag!)).toBe(false)
 	})
 })

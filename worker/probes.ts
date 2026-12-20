@@ -54,7 +54,8 @@ const serverIds = new Set<string>(probeServers.map(server => server.id))
 function secureJson(body: unknown, status = 200, extraHeaders?: HeadersInit): Response {
 	const headers = new Headers(extraHeaders)
 	headers.set('Content-Type', 'application/json; charset=utf-8')
-	headers.set('Cache-Control', 'no-store')
+	if (!headers.has('Cache-Control'))
+		headers.set('Cache-Control', 'no-store')
 	applySecurityHeaders(headers)
 	return new Response(JSON.stringify(body), { status, headers })
 }
@@ -181,6 +182,54 @@ function validateAgentMetrics(value: unknown): AgentMetrics | null {
 	}
 }
 
+const etagSplitPattern = /,/
+const weakPrefixPattern = /^W\//i
+
+function fnv1aHex(input: string): string {
+	let hash = 0x811C9DC5
+	for (let i = 0; i < input.length; i++) {
+		hash ^= input.charCodeAt(i)
+		hash = Math.imul(hash, 0x01000193)
+	}
+	return (hash >>> 0).toString(16).padStart(8, '0')
+}
+
+/**
+ * 基于所有节点的稳定快照字段计算弱 ETag（刻意排除每次请求都会变化的 generatedAt），
+ * 使前端每分钟轮询在数据未变时命中 304 Not Modified，零载荷传输。
+ */
+export function computeDashboardEtag(dashboard: ProbeDashboardResponse, includeHistory: boolean): string {
+	const stable = dashboard.servers.map(s => [
+		s.id,
+		s.online,
+		s.latencyMs,
+		s.lastNetworkCheck,
+		s.lastHeartbeat,
+		s.metrics?.cpuPercent,
+		s.metrics?.memoryUsedBytes,
+		s.metrics?.diskUsedBytes,
+		s.metrics?.load1,
+		s.metrics?.uptimeSeconds,
+		s.history.metrics.length,
+		s.history.metrics.at(-1)?.at,
+		s.history.network.length,
+		s.history.network.at(-1)?.at,
+	])
+	return `W/"probes-${includeHistory ? 'full' : 'lite'}-${fnv1aHex(JSON.stringify(stable))}"`
+}
+
+export function etagMatches(ifNoneMatch: string | null, etag: string): boolean {
+	if (!ifNoneMatch)
+		return false
+	const target = etag.replace(weakPrefixPattern, '')
+	for (const raw of ifNoneMatch.split(etagSplitPattern)) {
+		const candidate = raw.trim()
+		if (candidate === '*' || candidate.replace(weakPrefixPattern, '') === target)
+			return true
+	}
+	return false
+}
+
 export async function handleProbeApi(request: Request, env: ProbeEnv): Promise<Response> {
 	const pathname = new URL(request.url).pathname
 
@@ -196,7 +245,19 @@ export async function handleProbeApi(request: Request, env: ProbeEnv): Promise<R
 			}
 			const includeHistory = new URL(request.url).searchParams.get('history') !== '0'
 			const dashboard = await readDashboard(env, includeHistory)
-			return secureJson(dashboard)
+			const etag = computeDashboardEtag(dashboard, includeHistory)
+			if (etagMatches(request.headers.get('If-None-Match'), etag)) {
+				const headers = new Headers({
+					'ETag': etag,
+					'Cache-Control': 'private, no-cache',
+				})
+				applySecurityHeaders(headers)
+				return new Response(null, { status: 304, headers })
+			}
+			return secureJson(dashboard, 200, {
+				'ETag': etag,
+				'Cache-Control': 'private, no-cache',
+			})
 		}
 		catch (error) {
 			console.error('Probe dashboard query failed', error)
@@ -293,25 +354,39 @@ async function readDashboard(env: ProbeEnv, includeHistory: boolean): Promise<Pr
 	const generatedAt = Date.now()
 	const since = generatedAt - historyWindowMs
 
-	const servers = await Promise.all(probeServers.map(async (server): Promise<ProbeServerSnapshot> => {
-		const [latestMetric, latestNetwork] = await Promise.all([
+	// 使用 D1 batch 将原本 12~24 次串行/并发往返合并为 1 次批量请求；
+	// 历史查询按 DESC LIMIT 1500 取最新样本后再翻转，避免超过 1500 条时丢弃最新数据。
+	const statements: D1PreparedStatement[] = []
+	for (const server of probeServers) {
+		statements.push(
 			env.DB.prepare('SELECT recorded_at, cpu_percent, memory_used_bytes, memory_total_bytes, disk_used_bytes, disk_total_bytes, load_1, uptime_seconds FROM probe_metrics WHERE server_id = ? ORDER BY recorded_at DESC LIMIT 1')
-				.bind(server.id)
-				.first<MetricRow>(),
+				.bind(server.id),
 			env.DB.prepare('SELECT recorded_at, reachable, latency_ms FROM probe_network WHERE server_id = ? ORDER BY recorded_at DESC LIMIT 1')
-				.bind(server.id)
-				.first<NetworkRow>(),
-		])
-		const [metricHistory, networkHistory] = includeHistory
-			? await Promise.all([
-					env.DB.prepare('SELECT recorded_at, cpu_percent, memory_used_bytes, memory_total_bytes, disk_used_bytes, disk_total_bytes, load_1, uptime_seconds FROM probe_metrics WHERE server_id = ? AND recorded_at >= ? ORDER BY recorded_at ASC LIMIT 1500')
-						.bind(server.id, since)
-						.all<MetricRow>(),
-					env.DB.prepare('SELECT recorded_at, reachable, latency_ms FROM probe_network WHERE server_id = ? AND recorded_at >= ? ORDER BY recorded_at ASC LIMIT 1500')
-						.bind(server.id, since)
-						.all<NetworkRow>(),
-				])
-			: [{ results: [] as MetricRow[] }, { results: [] as NetworkRow[] }]
+				.bind(server.id),
+		)
+		if (includeHistory) {
+			statements.push(
+				env.DB.prepare('SELECT recorded_at, cpu_percent, memory_used_bytes, memory_total_bytes, disk_used_bytes, disk_total_bytes, load_1, uptime_seconds FROM probe_metrics WHERE server_id = ? AND recorded_at >= ? ORDER BY recorded_at DESC LIMIT 1500')
+					.bind(server.id, since),
+				env.DB.prepare('SELECT recorded_at, reachable, latency_ms FROM probe_network WHERE server_id = ? AND recorded_at >= ? ORDER BY recorded_at DESC LIMIT 1500')
+					.bind(server.id, since),
+			)
+		}
+	}
+
+	const batchResults = await env.DB.batch(statements)
+	const stride = includeHistory ? 4 : 2
+
+	const servers: ProbeServerSnapshot[] = probeServers.map((server, idx) => {
+		const base = idx * stride
+		const latestMetric = (batchResults[base]?.results?.[0] as MetricRow | undefined) ?? null
+		const latestNetwork = (batchResults[base + 1]?.results?.[0] as NetworkRow | undefined) ?? null
+		const metricHistoryRows = includeHistory
+			? [...((batchResults[base + 2]?.results as MetricRow[] | undefined) ?? [])].reverse()
+			: []
+		const networkHistoryRows = includeHistory
+			? [...((batchResults[base + 3]?.results as NetworkRow[] | undefined) ?? [])].reverse()
+			: []
 
 		const latestMetricAt = latestMetric ? Number(latestMetric.recorded_at) : null
 		const latestNetworkAt = latestNetwork ? Number(latestNetwork.recorded_at) : null
@@ -349,11 +424,11 @@ async function readDashboard(env: ProbeEnv, includeHistory: boolean): Promise<Pr
 			lastHeartbeat: latestMetricAt,
 			metrics,
 			history: {
-				metrics: metricHistory.results.map(mapMetricTrend),
-				network: networkHistory.results.map(mapNetworkTrend),
+				metrics: metricHistoryRows.map(mapMetricTrend),
+				network: networkHistoryRows.map(mapNetworkTrend),
 			},
 		}
-	}))
+	})
 
 	return { generatedAt, historyHours: 24, servers }
 }
