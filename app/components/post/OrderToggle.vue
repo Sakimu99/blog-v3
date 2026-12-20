@@ -35,18 +35,18 @@ function toggleDirection() {
 	<slot />
 
 	<ZDropdown trigger="focusin" tabindex="0">
-		<button :disabled="!categories">
+		<button type="button" :disabled="!categories">
 			<Icon :name="getCategoryIcon(category)" />
 			<span class="order-text">{{ category ?? '全部分类' }}</span>
 		</button>
 
 		<template #content="{ hide }">
-			<button :class="{ active: !category }" @click="hide(), category = undefined">
+			<button type="button" :class="{ active: !category }" @click="hide(), category = undefined">
 				<Icon :name="getCategoryIcon()" />
 				<span>全部分类</span>
 			</button>
 
-			<button v-for="item in categories" :key="item" :class="{ active: item === category }" @click="hide(), category = item">
+			<button v-for="item in categories" :key="item" type="button" :class="{ active: item === category }" @click="hide(), category = item">
 				<Icon :name="getCategoryIcon(item)" />
 				<span>{{ item }}</span>
 			</button>
@@ -54,11 +54,11 @@ function toggleDirection() {
 	</ZDropdown>
 
 	<span>
-		<button v-if="allowAscending" aria-label="切换排序方向" @click="toggleDirection">
+		<button v-if="allowAscending" type="button" aria-label="切换排序方向" @click="toggleDirection">
 			<Icon name="tabler:sort-descending" class="toggle-direction" :class="{ ascending: isAscending }" />
 		</button>
 
-		<button @click="toggleOrder">
+		<button type="button" @click="toggleOrder">
 			<Icon v-if="!allowAscending" name="tabler:sort-descending" />
 			<span class="order-text">{{ orderMap[sortOrder] || sortOrder }}</span>
 		</button>

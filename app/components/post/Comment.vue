@@ -8,6 +8,7 @@ function mountGiscus() {
 	if (mountedScript || !commentEl.value)
 		return
 	mountedScript = true
+	window.removeEventListener('hashchange', onHashChange)
 	observer?.disconnect()
 	observer = undefined
 

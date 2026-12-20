@@ -35,7 +35,7 @@ const collapsible = computed(() => !meta.value.expand && rows.value > compConf.v
 const [isCollapsed, toggleCollapsed] = useToggle(collapsible.value)
 
 const icon = computed(() => meta.value.icon || getFileIcon(props.filename) || getLangIcon(props.language))
-const isWrap = ref(meta.value.wrap)
+const isWrap = ref(Boolean(meta.value.wrap))
 const byteSize = computed(() => formatBytes(new TextEncoder().encode(props.code).length))
 
 const codeblock = useTemplateRef('codeblock')
@@ -54,13 +54,22 @@ function getIndent() {
 	return compConf.value.indent
 }
 
+let unmounted = false
+onBeforeUnmount(() => {
+	unmounted = true
+})
+
 onMounted(async () => {
 	try {
 		const [shiki, { getShikiOptions }] = await Promise.all([
 			shikiStore.load(),
 			import('~/shiki/options'),
 		])
+		if (unmounted)
+			return
 		await shikiStore.loadLang(props.language)
+		if (unmounted)
+			return
 		// 处理 Markdown 高亮内代码块中的语言
 		// 加载 TeX 语言有概率导致 LaTeX 语言高亮炸掉
 		if (props.language === 'markdown' || props.language.startsWith('md')) {
@@ -69,6 +78,8 @@ onMounted(async () => {
 				.from(props.code.matchAll(mdLangRegex), match => match[1])
 				.filter(lang => lang !== undefined)
 			await shikiStore.loadLang(...langs)
+			if (unmounted)
+				return
 		}
 
 		rawHtml.value = shiki.codeToHtml(

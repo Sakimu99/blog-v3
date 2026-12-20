@@ -20,12 +20,36 @@ interface SearchSection {
 	content: string
 }
 
+const maxSearchQueryLength = 120
+const searchFetchTimeoutMs = 10_000
+let searchAbortController: AbortController | null = null
+
 // 使用构建期预渲染的 /api/search.json 按需加载搜索索引，避免首次打开搜索时下载 856KB sqlite3.wasm，
-// 同时绕开 @nuxt/content 客户端 dbPromises 失败后无法重试的缓存缺陷。
+// 同时绕开 @nuxt/content 客户端 dbPromises 失败后无法重试的缓存缺陷；命中已有静态索引时直接复用，不重复拉取。
 const { data, status, refresh } = await useLazyAsyncData<SearchSection[]>(
 	'search',
-	() => $fetch<SearchSection[]>('/api/search.json'),
-	{ server: false },
+	async () => {
+		searchAbortController?.abort()
+		const controller = new AbortController()
+		searchAbortController = controller
+		try {
+			return await $fetch<SearchSection[]>('/api/search.json', {
+				signal: controller.signal,
+				timeout: searchFetchTimeoutMs,
+			})
+		}
+		finally {
+			if (searchAbortController === controller)
+				searchAbortController = null
+		}
+	},
+	{
+		server: false,
+		getCachedData: (key, nuxtApp) => {
+			const cached = (nuxtApp.payload.data[key] ?? nuxtApp.static.data[key]) as SearchSection[] | undefined
+			return Array.isArray(cached) && cached.length > 0 ? cached : undefined
+		},
+	},
 )
 
 const miniSearch = new MiniSearch({
@@ -51,7 +75,8 @@ const { word, debouncedWord } = storeToRefs(searchStore)
 const indexRevision = ref(0)
 const result = computed(() => {
 	void indexRevision.value
-	return miniSearch.search(debouncedWord.value)
+	const query = debouncedWord.value.trim().slice(0, maxSearchQueryLength)
+	return query ? miniSearch.search(query) : []
 })
 
 const isKeyboardMode = ref(false)
@@ -69,9 +94,18 @@ watch(() => props.open, (isOpen) => {
 	else if (previousFocus) {
 		const target = previousFocus
 		previousFocus = null
-		void nextTick(() => target.focus())
+		void nextTick(() => {
+			if (target.isConnected)
+				target.focus()
+		})
 	}
 }, { immediate: true })
+
+onBeforeUnmount(() => {
+	searchAbortController?.abort()
+	searchAbortController = null
+	previousFocus = null
+})
 
 function onDialogTab(event: KeyboardEvent) {
 	const root = dialogRef.value
@@ -165,6 +199,7 @@ function openActiveItem() {
 					v-model="word"
 					type="search"
 					incremental
+					:maxlength="maxSearchQueryLength"
 					class="search-input"
 					role="combobox"
 					aria-label="搜索文章"

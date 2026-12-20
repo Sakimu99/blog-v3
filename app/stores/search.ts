@@ -26,7 +26,9 @@ export const useSearchStore = defineStore('search', () => {
 		if (state !== 'search')
 			return _close()
 
-		word.value = window.getSelection()?.toString().trim() || word.value
+		const selected = window.getSelection()?.toString().trim().slice(0, 120)
+		if (selected)
+			word.value = selected
 		_open()
 	})
 

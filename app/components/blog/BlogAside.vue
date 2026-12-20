@@ -15,12 +15,20 @@ watch(() => layoutStore.state, (state, prev) => {
 		const target = previousFocus
 		previousFocus = null
 		const active = document.activeElement
-		if (!active || active === document.body || asideRef.value?.contains(active))
-			void nextTick(() => target.focus())
+		if (!active || active === document.body || asideRef.value?.contains(active)) {
+			void nextTick(() => {
+				if (target.isConnected)
+					target.focus()
+			})
+		}
 	}
 	else if (prev === 'aside') {
 		previousFocus = null
 	}
+})
+
+onBeforeUnmount(() => {
+	previousFocus = null
 })
 </script>
 

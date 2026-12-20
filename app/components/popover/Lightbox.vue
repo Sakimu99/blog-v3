@@ -26,9 +26,16 @@ watch(() => props.open, (isOpen) => {
 	else if (previousFocus) {
 		const target = previousFocus
 		previousFocus = null
-		void nextTick(() => target.focus())
+		void nextTick(() => {
+			if (target.isConnected)
+				target.focus()
+		})
 	}
 }, { immediate: true })
+
+onBeforeUnmount(() => {
+	previousFocus = null
+})
 
 function onDialogTab(event: KeyboardEvent) {
 	event.preventDefault()
@@ -56,6 +63,7 @@ function onDialogTab(event: KeyboardEvent) {
 		aria-modal="true"
 		aria-label="图片预览"
 		:style="{ zIndex: style?.zIndex }"
+		@keydown.escape.prevent="$emit('close')"
 		@keydown.tab="onDialogTab"
 	>
 		<span v-if="caption" class="caption">

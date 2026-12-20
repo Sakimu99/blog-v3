@@ -1,13 +1,20 @@
 import type { UseElementBoundingReturn } from '@vueuse/core'
+import type { EffectScope } from 'vue'
+import { effectScope, onScopeDispose } from 'vue'
 
 export type AvoidTarget = Ref<HTMLElement | null | undefined>
+
+interface ScopedTargetBounds {
+	scope: EffectScope
+	bounds: UseElementBoundingReturn
+}
 
 export function useAvoidTransform(
 	originRef: AvoidTarget,
 	targets: Ref<AvoidTarget[]>,
 ) {
 	const { height: windowHeight, width: windowWidth } = useWindowSize()
-	const targetBounds = shallowRef(new Map<AvoidTarget, UseElementBoundingReturn>())
+	const targetBounds = shallowRef(new Map<AvoidTarget, ScopedTargetBounds>())
 	const originRect = shallowRef({ top: 0, bottom: 0, left: 0, right: 0 })
 
 	function updateOriginPosition() {
@@ -29,13 +36,33 @@ export function useAvoidTransform(
 	onMounted(updateOriginPosition)
 
 	watchImmediate(targets, (list) => {
-		const newMap = new Map<AvoidTarget, UseElementBoundingReturn>()
+		const prevMap = targetBounds.value
+		const newMap = new Map<AvoidTarget, ScopedTargetBounds>()
 		for (const target of list) {
-			if (target.value)
-				newMap.set(target, targetBounds.value.get(target) ?? useElementBounding(target))
+			if (!target.value)
+				continue
+			const existing = prevMap.get(target)
+			if (existing) {
+				newMap.set(target, existing)
+			}
+			else {
+				const scope = effectScope(true)
+				const bounds = scope.run(() => useElementBounding(target))!
+				newMap.set(target, { scope, bounds })
+			}
+		}
+		for (const [target, entry] of prevMap) {
+			if (!newMap.has(target))
+				entry.scope.stop()
 		}
 		targetBounds.value = newMap
 	}, { deep: true })
+
+	onScopeDispose(() => {
+		for (const entry of targetBounds.value.values())
+			entry.scope.stop()
+		targetBounds.value = new Map()
+	})
 
 	const transform = computed(() => {
 		if (!originRef.value)
@@ -43,6 +70,7 @@ export function useAvoidTransform(
 		const { bottom: originBottom, left: originLeft, right: originRight, top: originTop } = originRect.value
 
 		const shifts = Array.from(targetBounds.value.values())
+			.map(entry => entry.bounds)
 			.filter(({ top, bottom, left, right }) => {
 				const hasHOverlap = originLeft < right.value && originRight > left.value
 				const hasVOverlap = top.value < originBottom && bottom.value > originTop

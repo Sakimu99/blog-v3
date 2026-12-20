@@ -435,15 +435,23 @@ async function main() {
 			await attachOfflineRoutes(context, origin, searchState)
 			const page = await context.newPage()
 			let wasmHits = 0
+			let searchSuccessHits = 0
 			page.on('request', (req) => {
 				if (req.url().toLowerCase().includes('sqlite') || req.url().includes('sql_dump'))
 					wasmHits++
+			})
+			page.on('response', (res) => {
+				if (res.url().startsWith(`${origin}/api/search.json`) && res.status() === 200)
+					searchSuccessHits++
 			})
 			await page.goto(`${origin}/`, { waitUntil: 'networkidle' })
 			await page.click('button.search-btn')
 			await page.waitForSelector('[role="dialog"] [role="alert"]', { timeout: 5000 })
 			searchState.failSearch = false
 			await page.click('[role="dialog"] button.retry-btn')
+			const maxLenAttr = await page.locator('[role="dialog"] input.search-input').getAttribute('maxlength')
+			if (maxLenAttr !== '120')
+				failures.push(`Search input maxlength expected 120, got ${maxLenAttr}`)
 			await page.fill('[role="dialog"] input.search-input', 'Giscus')
 			await page.waitForSelector('#search-results-list [role="option"]', { timeout: 5000 })
 			const retryCount = await page.locator('#search-results-list [role="option"]').count()
@@ -464,6 +472,8 @@ async function main() {
 			if (await page.locator('[role="dialog"][aria-label="站内搜索"]').count() !== 0)
 				failures.push('Search dialog did not close on Escape')
 
+			if (searchSuccessHits !== 1)
+				failures.push(`Search reopen redundantly refetched /api/search.json (${searchSuccessHits} hits)`)
 			if (wasmHits > 0)
 				failures.push(`Search unexpectedly fetched sqlite/sql_dump (${wasmHits})`)
 			await context.close()
@@ -566,6 +576,13 @@ async function main() {
 			const expandedFinal = await toggleBtn.getAttribute('aria-expanded')
 			if (toggleType !== 'button' || expandedBefore !== 'false' || expandedAfter !== 'true' || expandedFinal !== 'false')
 				failures.push(`ProsePre collapse toggle failed: type=${toggleType} before=${expandedBefore} after=${expandedAfter} final=${expandedFinal}`)
+
+			const wrapBtn = page.locator('.z-codeblock .operations button[aria-pressed]').first()
+			const wrapBefore = await wrapBtn.getAttribute('aria-pressed')
+			await wrapBtn.click()
+			const wrapAfter = await wrapBtn.getAttribute('aria-pressed')
+			if (wrapBefore !== 'false' || wrapAfter !== 'true')
+				failures.push(`ProsePre wrap aria-pressed toggle failed: before=${wrapBefore} after=${wrapAfter}`)
 
 			const copyBtn = page.locator('.z-codeblock .operations button[aria-live="polite"]').first()
 			const copyBefore = (await copyBtn.textContent())?.trim()
