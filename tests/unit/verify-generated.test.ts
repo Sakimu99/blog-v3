@@ -57,6 +57,14 @@ function createValidSiteFixture() {
 <url><loc>https://blog.sakimu.com/archive</loc><lastmod>2026-08-02</lastmod></url>
 </urlset>`,
 	)
+	writeFileSync(
+		join(dir, 'atom.xml'),
+		`<feed xmlns="http://www.w3.org/2005/Atom"><entry><updated>2026-08-01T18:30:00.000Z</updated><content><![CDATA[<img src="https://blog.sakimu.com/assets/share/cover-post.jpg" />]]></content></entry></feed>`,
+	)
+	writeFileSync(
+		join(dir, 'zhilu.opml'),
+		`<opml version="2.0"><head><dateCreated>Thu, 30 Apr 2026 16:00:00 GMT</dateCreated><dateModified>Tue, 10 Nov 2026 16:00:00 GMT</dateModified></head><body/></opml>`,
+	)
 	return dir
 }
 

@@ -26,4 +26,17 @@ describe('atom Feed 内容', () => {
 		expect(content).not.toContain('<img')
 		expect(getBlogUrl('javascript:alert(1)')).toBe('https://blog.sakimu.com/')
 	})
+
+	it('将站内 PNG 封面映射为压缩后的分享图，并转义 CDATA 结束符', () => {
+		const content = renderAtomContent({
+			description: '包含 ]]> 片段',
+			image: 'assets/cover/cover-weixin-hermes-bot.png',
+			path: '/2026/10004-weixin-hermes-bot',
+			title: '标题 ]]> 测试',
+		})
+
+		expect(content).toContain('https://blog.sakimu.com/assets/share/cover-weixin-hermes-bot.jpg')
+		expect(content).not.toContain('/assets/cover/')
+		expect(content).not.toContain(']]>')
+	})
 })

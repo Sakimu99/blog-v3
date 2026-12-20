@@ -15,6 +15,7 @@ const defaultPagesOrigin = 'https://blog-v3-ac6.pages.dev'
 const cleanupCron = '17 2 * * *'
 const originTimeoutMs = 10_000
 const immutableAssetPrefixes = ['/_nuxt/', '/fonts/', '/_ipx/', '/assets/']
+const cacheableFeedPaths = new Set(['/atom.xml', '/zhilu.opml', '/sitemap.xml', '/llms.txt', '/robots.txt'])
 const forwardedRequestHeaders = ['If-Modified-Since', 'If-None-Match', 'Range', 'If-Range'] as const
 const trailingSlashPattern = /\/+$/
 
@@ -88,7 +89,7 @@ function createErrorResponse(status: number, message: string, extraHeaders?: Hea
 export function getOriginFetchInit(pathname: string, signal: AbortSignal): RequestInit {
 	if (pathname === '/servers' || pathname === '/servers/')
 		return { cache: 'no-store', signal }
-	if (isImmutableAssetPath(pathname))
+	if (isImmutableAssetPath(pathname) || cacheableFeedPaths.has(pathname))
 		return { cf: { cacheEverything: true }, signal } as RequestInit
 	return { signal }
 }

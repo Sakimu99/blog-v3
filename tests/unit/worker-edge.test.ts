@@ -68,6 +68,8 @@ describe('worker origin proxy & caching', () => {
 		expect(notMod.status).toBe(304)
 		expect(notMod.headers.get('ETag')).toBe('"abc"')
 		expect(notMod.headers.get('Strict-Transport-Security')).toBe('max-age=31536000')
+		expect(notMod.headers.get('Cross-Origin-Opener-Policy')).toBe('same-origin-allow-popups')
+		expect(notMod.headers.get('X-Permitted-Cross-Domain-Policies')).toBe('none')
 		expect(notMod.headers.has('Content-Security-Policy-Report-Only')).toBe(false)
 
 		const redir = createSecureResponse(new Response(null, {
@@ -82,6 +84,8 @@ describe('worker origin proxy & caching', () => {
 		expect((getOriginFetchInit('/_nuxt/app.js', signal) as { cf?: { cacheEverything?: boolean } }).cf?.cacheEverything).toBe(true)
 		expect((getOriginFetchInit('/fonts/InterVariable-latin.woff2', signal) as { cf?: { cacheEverything?: boolean } }).cf?.cacheEverything).toBe(true)
 		expect((getOriginFetchInit('/assets/bg/yuki-1280.webp', signal) as { cf?: { cacheEverything?: boolean } }).cf?.cacheEverything).toBe(true)
+		expect((getOriginFetchInit('/atom.xml', signal) as { cf?: { cacheEverything?: boolean } }).cf?.cacheEverything).toBe(true)
+		expect((getOriginFetchInit('/sitemap.xml', signal) as { cf?: { cacheEverything?: boolean } }).cf?.cacheEverything).toBe(true)
 		expect(getOriginFetchInit('/servers', signal).cache).toBe('no-store')
 		expect(getOriginFetchInit('/', signal).cache).toBeUndefined()
 	})

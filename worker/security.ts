@@ -10,4 +10,6 @@ export function applySecurityHeaders(headers: Headers) {
 	headers.set('Referrer-Policy', 'strict-origin-when-cross-origin')
 	headers.set('X-Frame-Options', 'DENY')
 	headers.set('Permissions-Policy', 'camera=(), geolocation=(), microphone=(), payment=(), usb=()')
+	headers.set('Cross-Origin-Opener-Policy', 'same-origin-allow-popups')
+	headers.set('X-Permitted-Cross-Domain-Policies', 'none')
 }

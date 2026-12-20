@@ -26,6 +26,7 @@ const h1OpenRe = /<h1\b/gi
 const asideTocRe = /<aside\s[^>]*id="blog-aside"[^>]*>([\s\S]*?)<\/aside>/i
 const homeLastmodRe = /<loc>https:\/\/blog\.sakimu\.com\/<\/loc>\s*<lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/
 const archiveLastmodRe = /<loc>https:\/\/blog\.sakimu\.com\/archive<\/loc>\s*<lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/
+const atomEntryRe = /<entry>[\s\S]*?<\/entry>/g
 
 /** 同时兼容本地（route/index.html）与 CI autoSubfolderIndex=false（route.html）。 */
 export function resolveRouteHtmlPath(publicDir: string, route: string): string | undefined {
@@ -150,6 +151,34 @@ export function verifyGeneratedOutput(publicDir: string, options: VerifyOptions 
 			errors.push('sitemap.xml is missing <lastmod> for home page /')
 		if (!archiveLastmodRe.test(sitemap))
 			errors.push('sitemap.xml is missing <lastmod> for /archive')
+	}
+
+	// 5.5 Atom & OPML 订阅源守卫（R7）
+	const atomPath = join(publicDir, 'atom.xml')
+	if (!existsSync(atomPath)) {
+		errors.push('Missing generated atom.xml')
+	}
+	else {
+		const atom = readFileSync(atomPath, 'utf8')
+		if (atom.includes('/assets/cover/'))
+			errors.push('atom.xml still embeds raw /assets/cover/ images instead of /assets/share/ JPGs')
+		const entries = atom.match(atomEntryRe) ?? []
+		if (entries.length === 0)
+			errors.push('atom.xml contains no <entry> elements')
+		for (const entry of entries) {
+			if (!entry.includes('<updated>'))
+				errors.push('atom.xml has an <entry> missing required RFC 4287 <updated>')
+		}
+	}
+
+	const opmlPath = join(publicDir, 'zhilu.opml')
+	if (!existsSync(opmlPath)) {
+		errors.push('Missing generated zhilu.opml')
+	}
+	else {
+		const opml = readFileSync(opmlPath, 'utf8')
+		if (!opml.includes('GMT</dateModified>') || !opml.includes('GMT</dateCreated>'))
+			errors.push('zhilu.opml head dates must use RFC 822 (GMT) format')
 	}
 
 	// 6. 页面级 SSR TOC（R4）与无障碍不变量（R5）

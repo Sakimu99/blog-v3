@@ -40,47 +40,59 @@ export default defineEventHandler(async (event) => {
 		.limit(blogConfig.feed.limit)
 		.all()
 
-	const entries = posts.map(post => ({
-		id: getBlogUrl(post.path),
-		title: post.title ?? '',
-		updated: formatIsoDate(post.updated),
-		author: { name: post.author || blogConfig.author.name },
-		content: {
-			$type: 'html',
-			$: renderAtomContent(post),
-		},
-		link: { $href: getBlogUrl(post.path) },
-		summary: post.description,
-		category: { $term: post.categories?.[0] },
-		published: formatIsoDate(post.published ?? post.date),
-	}))
+	const entries = posts.map((post) => {
+		const published = formatIsoDate(post.published ?? post.date)
+		const updated = formatIsoDate(post.updated) ?? published ?? runtimeConfig.public.buildTime
+		return {
+			id: getBlogUrl(post.path),
+			title: post.title ?? '',
+			updated,
+			author: { name: post.author || blogConfig.author.name },
+			content: {
+				$type: 'html',
+				$: renderAtomContent(post),
+			},
+			link: { $href: getBlogUrl(post.path), $rel: 'alternate', $type: 'text/html' },
+			summary: post.description,
+			category: { $term: post.categories?.[0] },
+			published,
+		}
+	})
+
+	// Feed 级 updated 取最新文章时间，避免无内容改动时仅因重新构建导致订阅源时间抖动
+	const feedUpdated = entries
+		.map(entry => entry.updated)
+		.filter((v): v is string => Boolean(v))
+		.sort()
+		.at(-1) ?? runtimeConfig.public.buildTime
 
 	const feed = {
-		$xmlns: 'http://www.w3.org/2005/Atom',
-		id: blogConfig.url,
-		title: blogConfig.title,
-		updated: runtimeConfig.public.buildTime,
-		description: blogConfig.description, // RSS 2.0
-		author: {
+		'$xmlns': 'http://www.w3.org/2005/Atom',
+		'$xml:lang': blogConfig.language,
+		'id': blogConfig.url,
+		'title': blogConfig.title,
+		'updated': feedUpdated,
+		'description': blogConfig.description, // atom.xsl 与 RSS 2.0 兼容
+		'author': {
 			name: blogConfig.author.name,
 			email: blogConfig.author.email,
 			uri: blogConfig.author.homepage,
 		},
-		link: [
-			{ $href: getBlogUrl('atom.xml'), $rel: 'self' },
-			{ $href: blogConfig.url, $rel: 'alternate' },
+		'link': [
+			{ $href: getBlogUrl('atom.xml'), $rel: 'self', $type: 'application/atom+xml' },
+			{ $href: blogConfig.url, $rel: 'alternate', $type: 'text/html' },
 		],
-		language: blogConfig.language, // RSS 2.0
-		generator: {
+		'language': blogConfig.language, // atom.xsl 与 RSS 2.0 兼容
+		'generator': {
 			$uri: 'https://github.com/L33Z22L11/blog-v3',
 			$version: packageJson.version,
 			_: pascalCase(packageJson.name),
 		},
-		icon: blogConfig.favicon,
-		logo: blogConfig.author.avatar, // Ratio should be 2:1
-		rights: `© ${getZonedParts(new Date()).year.toString()} ${blogConfig.author.name}`,
-		subtitle: blogConfig.subtitle || blogConfig.description,
-		entry: entries,
+		'icon': blogConfig.favicon,
+		'logo': blogConfig.author.avatar, // Ratio should be 2:1
+		'rights': `© ${getZonedParts(new Date()).year.toString()} ${blogConfig.author.name}`,
+		'subtitle': blogConfig.subtitle || blogConfig.description,
+		'entry': entries,
 	}
 
 	return builder.build({
