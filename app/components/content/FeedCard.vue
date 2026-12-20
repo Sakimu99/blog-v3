@@ -47,11 +47,11 @@ function getInspectStyle(src: string): CSSProperties {
 		<div class="avatar" :title="feed ? undefined : '无订阅源'">
 			<ClientOnly v-if="isInspect">
 				<span style="position: absolute; left: 100%; white-space: nowrap;" v-text="title" />
-				<NuxtImg :src="icon" :title="icon" :style="getInspectStyle(icon)" />
-				<NuxtImg :src="avatar" :title="avatar" :style="getInspectStyle(avatar)" />
+				<NuxtImg :src="icon" :title="icon" alt="" :style="getInspectStyle(icon)" />
+				<NuxtImg :src="avatar" :title="avatar" alt="" :style="getInspectStyle(avatar)" />
 			</ClientOnly>
 
-			<NuxtImg v-else class="round-cobblestone" :src="avatar" :alt="author" loading="lazy" />
+			<NuxtImg v-else class="round-cobblestone" :src="avatar" :alt="author" :width="48" :height="48" loading="lazy" decoding="async" />
 			<Icon v-if="appConfig.link.remindNoFeed && !feed" class="no-feed" name="tabler:bell-off" />
 		</div>
 
@@ -61,7 +61,7 @@ function getInspectStyle(src: string): CSSProperties {
 
 	<template #content>
 		<div class="site-content">
-			<NuxtImg class="site-icon" :src="icon" :alt="title" />
+			<NuxtImg class="site-icon" :src="icon" :alt="title" :width="20" :height="20" loading="lazy" decoding="async" />
 
 			<div class="site-info">
 				<h3 class="text-creative">

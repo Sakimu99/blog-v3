@@ -27,6 +27,7 @@ defineProps<{
 			format="avif,webp"
 			:width="360"
 			loading="lazy"
+			decoding="async"
 		/>
 		<slot />
 	</div>

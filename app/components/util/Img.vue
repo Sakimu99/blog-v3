@@ -10,10 +10,15 @@ export interface UtilImgProps {
 	densities?: string
 	mirror?: ImgService
 	filter?: string
+	loading?: 'lazy' | 'eager'
+	decoding?: 'async' | 'sync' | 'auto'
+	fetchpriority?: 'high' | 'low' | 'auto'
 }
 
 const props = withDefaults(defineProps<UtilImgProps>(), {
 	alt: '',
+	loading: 'lazy',
+	decoding: 'async',
 })
 
 const src = computed(() => {
@@ -38,7 +43,7 @@ const autoWidth = computed(() =>
 <template>
 <component
 	:is="ImageComponent"
-	:src :alt :height :densities
+	:src :alt :height :densities :loading :decoding :fetchpriority
 	:width="width ?? autoWidth"
 	:format="mirror ? undefined : 'avif,webp'"
 	:style="{ filter }"

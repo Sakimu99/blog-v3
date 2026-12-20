@@ -19,7 +19,16 @@ const { copy, copied } = useCopy(shareText)
 
 <template>
 <div class="post-header" :class="{ 'has-cover': image }">
-	<Pic v-if="image" class="post-cover" :src="image" :alt="title" :filter="coverFilter" />
+	<Pic
+		v-if="image"
+		class="post-cover"
+		:src="image"
+		:alt="title"
+		:filter="coverFilter"
+		loading="eager"
+		decoding="sync"
+		fetchpriority="high"
+	/>
 	<div class="post-nav">
 		<div class="operations">
 			<Icon v-show="false" name="tabler:check" />

@@ -77,6 +77,21 @@ describe('worker origin proxy & caching', () => {
 			headers: { Location: `${pagesOrigin}/2026/post` },
 		}), siteOrigin, pagesOrigin)
 		expect(redir.headers.get('Location')).toBe(`${siteOrigin}/2026/post`)
+		expect(redir.headers.has('X-Robots-Tag')).toBe(false)
+
+		const notFound = createSecureResponse(new Response('not found', {
+			status: 404,
+			headers: { 'Content-Type': 'text/html; charset=utf-8' },
+		}), siteOrigin, pagesOrigin)
+		expect(notFound.headers.get('X-Robots-Tag')).toBe('noindex, nofollow')
+		expect(notFound.headers.get('X-Frame-Options')).toBe('DENY')
+
+		const upstreamErr = createSecureResponse(new Response('oops', {
+			status: 502,
+			headers: { 'Cache-Control': 'public, max-age=60' },
+		}), siteOrigin, pagesOrigin)
+		expect(upstreamErr.headers.get('X-Robots-Tag')).toBe('noindex, nofollow')
+		expect(upstreamErr.headers.get('Cache-Control')).toBe('no-store')
 	})
 
 	it('applies edge caching to immutable static prefixes and no-store to /servers', () => {

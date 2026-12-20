@@ -53,6 +53,9 @@ useEventListener(carouselEl, 'wheel', (e) => {
 					:alt="compConf.showTitle ? '' : article.title"
 					format="avif,webp"
 					:width="480"
+					:loading="index === 0 ? 'eager' : 'lazy'"
+					:fetchpriority="index === 0 ? 'high' : undefined"
+					decoding="async"
 				/>
 
 				<div v-if="compConf.showTitle" class="stable-info text-creative">

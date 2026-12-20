@@ -71,6 +71,10 @@ export function createSecureResponse(
 	}
 	applySecurityHeaders(headers)
 	applyContentSecurityPolicy(headers)
+	if (response.status >= 400 && !headers.has('X-Robots-Tag'))
+		headers.set('X-Robots-Tag', 'noindex, nofollow')
+	if (response.status >= 500)
+		headers.set('Cache-Control', 'no-store')
 	return new Response(response.body, {
 		status: response.status,
 		statusText: response.statusText,
@@ -82,6 +86,7 @@ function createErrorResponse(status: number, message: string, extraHeaders?: Hea
 	const headers = new Headers(extraHeaders)
 	headers.set('Content-Type', 'text/plain; charset=utf-8')
 	headers.set('Cache-Control', 'no-store')
+	headers.set('X-Robots-Tag', 'noindex, nofollow')
 	applySecurityHeaders(headers)
 	return new Response(message, { status, headers })
 }

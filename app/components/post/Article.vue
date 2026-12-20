@@ -22,6 +22,7 @@ const categoryIcon = computed(() => getCategoryIcon(categoryLabel.value))
 		format="avif,webp"
 		:width="768"
 		loading="lazy"
+		decoding="async"
 	/>
 	<article>
 		<h2 class="article-title text-creative">

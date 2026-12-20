@@ -108,6 +108,10 @@ else {
 	const event = useRequestEvent()
 	event && setResponseStatus(event, 404)
 	route.meta.title = '404'
+	useSeoMeta({
+		title: '404 页面未找到',
+		robots: 'noindex, nofollow',
+	})
 	layoutStore.setAside(['blog-log'])
 }
 

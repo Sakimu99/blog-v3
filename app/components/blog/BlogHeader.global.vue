@@ -14,6 +14,9 @@ const appConfig = useAppConfig()
 		class="blog-logo round-cobblestone"
 		:class="{ circle: appConfig.header.showTitle }"
 		:alt="appConfig.title"
+		:width="48"
+		:height="48"
+		decoding="async"
 	/>
 
 	<div v-if="appConfig.header.showTitle" class="blog-text">
