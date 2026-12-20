@@ -33,10 +33,11 @@ const src = computed(() => {
 })
 
 // 外链图片无法经由 IPX 处理；调用方显式指定尺寸时也应尊重其选择。
-// 正文图可点击放大且灯箱直接复用该元素，故取 2 倍版心宽度，避免放大后模糊。
+// 全局 image.densities 为 [1, 1.5, 2]，此处基准取 1 倍版心宽度（672px），
+// 生成 672 / 1008 / 1344（恰好覆盖 2× Retina 与灯箱放大，避免旧值 1344 叠乘出 4× 2688px 冗余图）。
 // 此处刻意使用 width 而非 sizes：sizes 会与全局 densities 冲突，生成非法的 w_1.5 请求。
 const autoWidth = computed(() =>
-	props.mirror || props.width || props.densities ? undefined : 1344,
+	props.mirror || props.width || props.densities ? undefined : 672,
 )
 </script>
 

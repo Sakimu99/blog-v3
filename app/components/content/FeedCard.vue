@@ -2,7 +2,7 @@
 import type { CSSProperties } from 'vue'
 import type { FeedEntry } from '~/types/feed'
 
-const props = defineProps<FeedEntry>()
+const props = defineProps<FeedEntry & { to?: string }>()
 
 const appConfig = useAppConfig()
 const route = useRoute()
@@ -40,7 +40,7 @@ function getInspectStyle(src: string): CSSProperties {
 <Tooltip :delay="200" interactive ^role="link" hide-on-click="toggle">
 	<UtilLink
 		class="feed-card gradient-card"
-		:to="error ? undefined : link"
+		:to="error ? undefined : (to ?? link)"
 		rel="noopener"
 		:data-error="error"
 	>

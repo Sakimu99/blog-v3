@@ -3,7 +3,7 @@ title: 把微信变成家庭运维入口:树莓派部署 Hermes 微信机器人�
 description: 家里只有 IPv6 公网,没有公网 IPv4,怎么把微信接入自己的运维 Bot?答案是长轮询。记录在树莓派 4B 上部署 Hermes Weixin 网关的完整流程与踩坑。
 date: 2026-08-02 01:40:00
 updated: 2026-08-02 01:40:00
-image: assets/cover/cover-weixin-hermes-bot.png
+image: assets/cover/cover-weixin-hermes-bot.webp
 recommend: 50
 categories: [技术]
 tags: [Hermes, 微信, 树莓派, HomeLab, 运维]

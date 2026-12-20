@@ -3,7 +3,7 @@ title: Macos终端美化
 description: 终端啥都好，就是太素了，整点花活！
 date: 2026-05-07 14:51:16
 updated: 2026-05-07 14:51:16
-image: assets/cover/cover-10003.png
+image: assets/cover/cover-10003.webp
 categories: [技术]
 tags: [Macos, Terminal, Beautify]
 recommend: 100
@@ -14,7 +14,7 @@ recommend: 100
 
 ::pic
 ---
-src: assets/blog_image/10003-01.png
+src: assets/blog_image/10003-01.webp
 alt: macOS Oh My Posh 终端美化效果截图
 ---
 ::

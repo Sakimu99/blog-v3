@@ -3,7 +3,7 @@ title: 静态博客零后端评论方案:从 Twikoo 迁移到 Giscus 全记录
 description: 自建 Twikoo 要维护服务、还会休眠,静态博客能不能拥有"零后端"评论区?答案是 Giscus——把评论存进 GitHub Discussions。记录 blog-v3 的完整接入过程。
 date: 2026-08-02 02:30:00
 updated: 2026-08-02 02:30:00
-image: assets/cover/cover-giscus-comment.png
+image: assets/cover/cover-giscus-comment.webp
 recommend: 50
 categories: [开发]
 tags: [Giscus, Nuxt, 博客, 评论系统, GitHub]
@@ -144,7 +144,7 @@ Twikoo 里的旧评论存在原服务里,切换到 Giscus 后不会显示。我�
 
 ::pic
 ---
-src: assets/blog_image/10005-01.png
+src: assets/blog_image/10005-01.webp
 caption: 接入后的评论区,未登录状态显示"使用 GitHub 登录"
 ---
 ::
