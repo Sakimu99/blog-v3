@@ -18,7 +18,9 @@ useSeoMeta({
 
 	<section class="tools-page proper-height">
 		<header class="tools-header reading-card">
-			<h1 class="text-creative">工具箱</h1>
+			<h1 class="text-creative">
+工具箱
+</h1>
 			<p>这里整理了一些顺手的工具，点卡片就可以直接跳过去喵～</p>
 		</header>
 

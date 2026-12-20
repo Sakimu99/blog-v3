@@ -6,7 +6,9 @@
 		bg-img="https://p.qlogo.cn/gh/1060233598/1060233598/100/"
 		bg-right
 	>
-		<div class="title text-creative">讨论群</div>
+		<div class="title text-creative">
+讨论群
+</div>
 
 		<Tip copy icon :tip-options="{ placement: 'left' }">
 			<Icon name="ri:qq-fill" />1060233598
@@ -15,8 +17,12 @@
 
 	<BlogWidget card dim bg-img="https://www.bilibili.com/favicon.ico" bg-right>
 		<UtilLink class="community-link" to="https://space.bilibili.com/23045581">
-			<div class="title text-creative">Bilibili</div>
-			<div class="tip"><Icon name="ri:bilibili-fill" />23045581</div>
+			<div class="title text-creative">
+Bilibili
+</div>
+			<div class="tip">
+<Icon name="ri:bilibili-fill" />23045581
+</div>
 		</UtilLink>
 	</BlogWidget>
 </template>

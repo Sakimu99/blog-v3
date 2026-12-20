@@ -319,7 +319,9 @@ function onDetailsToggle(event: Event) {
 		<header class="status-hero reading-card">
 			<div class="status-hero-copy">
 				<span class="status-eyebrow">NODE OBSERVATORY <span>·</span> 24H</span>
-				<h1 class="text-creative">服务器状态</h1>
+				<h1 class="text-creative">
+服务器状态
+</h1>
 				<p>把远方的机器，收进一张安静的运行图里。</p>
 			</div>
 
@@ -398,7 +400,9 @@ function onDetailsToggle(event: Event) {
 			<div class="section-heading">
 				<div>
 					<span class="section-kicker">YOUR CLOUD, AT A GLANCE</span>
-					<h2 id="node-list-title">节点一览</h2>
+					<h2 id="node-list-title">
+节点一览
+</h2>
 				</div>
 				<span class="auto-refresh">
 					<span class="auto-refresh-dot" />
@@ -442,7 +446,9 @@ function onDetailsToggle(event: Event) {
 								<span class="resource-name"><i class="resource-dot cpu" />CPU</span>
 								<strong>{{ formatPercent(server.metrics?.cpuPercent) }}</strong>
 							</div>
-							<div class="resource-track"><span class="cpu" :style="{ width: progressWidth(server.metrics?.cpuPercent) }" /></div>
+							<div class="resource-track">
+<span class="cpu" :style="{ width: progressWidth(server.metrics?.cpuPercent) }" />
+</div>
 							<span class="resource-detail">1 分钟负载 {{ server.metrics ? server.metrics.load1.toFixed(2) : '—' }}</span>
 						</div>
 						<div class="resource-cell">
@@ -450,7 +456,9 @@ function onDetailsToggle(event: Event) {
 								<span class="resource-name"><i class="resource-dot memory" />内存</span>
 								<strong>{{ formatPercent(server.metrics?.memoryPercent) }}</strong>
 							</div>
-							<div class="resource-track"><span class="memory" :style="{ width: progressWidth(server.metrics?.memoryPercent) }" /></div>
+							<div class="resource-track">
+<span class="memory" :style="{ width: progressWidth(server.metrics?.memoryPercent) }" />
+</div>
 							<span class="resource-detail">{{ formatBytes(server.metrics?.memoryUsedBytes) }} / {{ formatBytes(server.metrics?.memoryTotalBytes) }}</span>
 						</div>
 						<div class="resource-cell">
@@ -458,7 +466,9 @@ function onDetailsToggle(event: Event) {
 								<span class="resource-name"><i class="resource-dot disk" />磁盘</span>
 								<strong>{{ formatPercent(server.metrics?.diskPercent) }}</strong>
 							</div>
-							<div class="resource-track"><span class="disk" :style="{ width: progressWidth(server.metrics?.diskPercent) }" /></div>
+							<div class="resource-track">
+<span class="disk" :style="{ width: progressWidth(server.metrics?.diskPercent) }" />
+</div>
 							<span class="resource-detail">{{ formatBytes(server.metrics?.diskUsedBytes) }} / {{ formatBytes(server.metrics?.diskTotalBytes) }}</span>
 						</div>
 					</div>
