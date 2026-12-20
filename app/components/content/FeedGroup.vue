@@ -32,17 +32,17 @@ if (import.meta.dev) {
 
 <template>
 <section class="feed-group">
-	<h3 class="feed-title">
+	<h2 class="feed-title">
 		<button
 			v-if="props.shuffle"
-			role="button"
+			type="button"
 			title="点击切换友链排序"
 			@click="unshuffleEntries"
 			@click.exact="shuffleEntries"
 			v-text="name"
 		/>
 		<span v-else v-text="name" />
-	</h3>
+	</h2>
 	<p class="feed-desc" v-text="desc" />
 
 	<TransitionGroup tag="menu" class="feed-list" name="float-in">

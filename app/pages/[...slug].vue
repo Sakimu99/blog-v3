@@ -146,7 +146,12 @@ if (import.meta.dev) {
 	v-else
 	icon="line-md:document-delete-twotone"
 	title="内容为空或页面不存在"
-/>
+>
+	<template #operation>
+		<ZButton text="返回主页" to="/" />
+		<ZButton text="浏览归档" to="/archive" />
+	</template>
+</ZError>
 </template>
 
 <style lang="scss" scoped>

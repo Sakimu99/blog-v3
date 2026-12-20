@@ -91,6 +91,8 @@ export function verifyGeneratedOutput(publicDir: string, options: VerifyOptions 
 			errors.push(`${primaryCssName} still references legacy Yuki.webp or kurisu_back.jpg`)
 		if (!primaryCss.includes('InterVariable-latin.woff2') || !primaryCss.includes('JetBrainsMono-latin.woff2'))
 			errors.push(`${primaryCssName} is missing self-hosted InterVariable / JetBrainsMono woff2 @font-face`)
+		if (primaryCss.includes('#blog-root>:not(.site-scene,#modals-host)'))
+			errors.push(`${primaryCssName} overrides fixed positioning of #blog-panel / .skip-link via #blog-root > :not(...)`)
 	}
 	const homeCssLinkCount = homeHtml.match(nuxtCssLinkRe)?.length ?? 0
 	if (homeCssLinkCount > 2)
@@ -207,9 +209,14 @@ export function verifyGeneratedOutput(publicDir: string, options: VerifyOptions 
 		if (html.includes('<div class="search-btn'))
 			errors.push(`Route ${route} renders search trigger as <div> instead of <button>`)
 
+		if (html.includes('class="blog-header" suffix='))
+			errors.push(`Route ${route} leaks unsupported suffix attribute onto .blog-header`)
+
 		for (const imgMatch of html.matchAll(imgTagRe)) {
 			if (!imgAltAttrRe.test(imgMatch[0]))
 				errors.push(`Route ${route} has <img> without alt attribute: ${imgMatch[0].slice(0, 80)}`)
+			if (imgMatch[0].includes('link-card-icon') && imgMatch[0].includes('width="1344"'))
+				errors.push(`Route ${route} emits oversized width="1344" on .link-card-icon`)
 		}
 
 		for (const aMatch of html.matchAll(targetBlankAnchorRe)) {

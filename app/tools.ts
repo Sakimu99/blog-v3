@@ -22,7 +22,7 @@ const tools: ToolItem[] = [
 		title: 'MDN Web Docs',
 		description: '前端基础 API 与浏览器能力查询手册，查语法和兼容性很方便。',
 		link: 'https://developer.mozilla.org/zh-CN/',
-		icon: 'https://developer.mozilla.org/favicon-48x48.cbbd161b.png',
+		icon: 'https://developer.mozilla.org/favicon.svg',
 	},
 	{
 		title: 'Can I use',

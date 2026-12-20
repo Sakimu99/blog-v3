@@ -13,7 +13,7 @@ useSeoMeta({
 
 <template>
 	<div class="mobile-only">
-		<BlogHeader to="/" suffix="工具" />
+		<BlogHeader to="/" />
 	</div>
 
 	<section class="tools-page proper-height">

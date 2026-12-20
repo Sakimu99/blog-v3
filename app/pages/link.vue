@@ -28,7 +28,7 @@ const copyFields = {
 
 <template>
 <div class="mobile-only">
-	<BlogHeader to="/" suffix="友链" tag="h1" />
+	<BlogHeader to="/" tag="h1" />
 </div>
 
 <FeedGroup

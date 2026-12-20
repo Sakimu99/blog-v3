@@ -31,11 +31,6 @@
 	min-height: 100dvh;
 	background-color: var(--c-scene-base);
 	isolation: isolate;
-
-	> :not(.site-scene, #modals-host) {
-		position: relative;
-		z-index: 1;
-	}
 }
 
 #modals-host {
@@ -47,6 +42,8 @@
 	display: flex;
 	justify-content: center;
 	gap: 1rem;
+	position: relative;
+	z-index: 1;
 	width: 100%;
 	min-width: 0;
 	max-width: 100%;
