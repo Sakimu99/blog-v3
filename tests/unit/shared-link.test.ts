@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { getDomain, getDomainType, getMainDomain, getSafeLink, isExtLink, isHttpLink } from '~~/shared/utils/link'
+import { getDomain, getDomainType, getMainDomain, getSafeLink, isExtLink, isHttpLink, mergeExternalRel } from '~~/shared/utils/link'
 
 describe('安全链接', () => {
 	it.each([
@@ -52,5 +52,11 @@ describe('域名解析', () => {
 		expect(getDomainType(getMainDomain('https://blog-v3.pages.dev/', true))).toBe('Cloudflare 域名')
 		expect(getMainDomain('https://a.vercel.app/')).toBe('a.vercel.app')
 		expect(getMainDomain('https://a.vercel.app/', true)).toBe('vercel.app')
+	})
+
+	it('合并外部链接 rel 时保留原有 token 且始终包含 noopener noreferrer', () => {
+		expect(mergeExternalRel()).toBe('noopener noreferrer')
+		expect(mergeExternalRel('nofollow')).toBe('nofollow noopener noreferrer')
+		expect(mergeExternalRel('nofollow noopener')).toBe('nofollow noopener noreferrer')
 	})
 })

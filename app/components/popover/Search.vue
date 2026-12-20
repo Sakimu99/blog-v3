@@ -43,6 +43,8 @@ const miniSearch = new MiniSearch({
 
 const searchStore = useSearchStore()
 const searchInput = ref<HTMLInputElement>()
+const dialogRef = ref<HTMLElement>()
+let previousFocus: HTMLElement | null = null
 
 const { word, debouncedWord } = storeToRefs(searchStore)
 const result = computed(() => {
@@ -55,8 +57,40 @@ const listResult = useTemplateRef('list-result')
 
 const activeIndex = ref(0)
 const activeItem = computed(() => listResult.value?.children[activeIndex.value] as HTMLElement | undefined)
+const activeDescendantId = computed(() => result.value.length > 0 ? `search-option-${activeIndex.value}` : undefined)
 
-whenever(() => props.open, focusInput)
+watch(() => props.open, (isOpen) => {
+	if (isOpen) {
+		previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
+		void focusInput()
+	}
+	else if (previousFocus) {
+		const target = previousFocus
+		previousFocus = null
+		void nextTick(() => target.focus())
+	}
+}, { immediate: true })
+
+function onDialogTab(event: KeyboardEvent) {
+	const root = dialogRef.value
+	if (!root)
+		return
+	const focusables = Array.from(root.querySelectorAll<HTMLElement>(
+		'a[href], button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])',
+	)).filter(el => el.offsetParent !== null)
+	if (!focusables.length)
+		return
+	const first = focusables[0]!
+	const last = focusables.at(-1)!
+	if (event.shiftKey && document.activeElement === first) {
+		event.preventDefault()
+		last.focus()
+	}
+	else if (!event.shiftKey && document.activeElement === last) {
+		event.preventDefault()
+		first.focus()
+	}
+}
 
 watch(status, (newStatus) => {
 	if (newStatus === 'success' && data.value) {
@@ -103,10 +137,19 @@ function openActiveItem() {
 
 <Transition name="float-in">
 	<div v-if="open" class="search-wrap" :style="{ zIndex: props.style?.zIndex }">
-		<div class="blog-search" @click.stop>
-			<form class="input" @submit.prevent>
+		<div
+			ref="dialogRef"
+			class="blog-search"
+			role="dialog"
+			aria-modal="true"
+			aria-label="站内搜索"
+			@click.stop
+			@keydown.escape.prevent="$emit('close')"
+			@keydown.tab="onDialogTab"
+		>
+			<form class="input" @submit.prevent="openActiveItem">
 				<Icon v-show="false" name="line-md:loading-alt-loop" />
-				<Icon :name="status === 'pending' ? 'line-md:loading-alt-loop' : 'tabler:search'" />
+				<Icon :name="status === 'pending' ? 'line-md:loading-alt-loop' : 'tabler:search'" aria-hidden="true" />
 
 				<!-- 方向键切换搜索结果不应只在搜索框内触发 -->
 				<input
@@ -115,27 +158,39 @@ function openActiveItem() {
 					type="search"
 					incremental
 					class="search-input"
+					role="combobox"
+					aria-label="搜索文章"
+					aria-autocomplete="list"
+					aria-controls="search-results-list"
+					:aria-expanded="result.length > 0"
+					:aria-activedescendant="activeDescendantId"
 					placeholder="键入开始搜索"
-					@keydown.up.prevent
-					@keydown.down.prevent
+					@keydown.up.prevent="updateActiveIndex(activeIndex - 1, true)"
+					@keydown.down.prevent="updateActiveIndex(activeIndex + 1, true)"
 				>
 			</form>
 
 			<TransitionGroup name="expand">
-				<div v-if="debouncedWord && status === 'success' && !result.length" class="no-result">
+				<div v-if="debouncedWord && status === 'success' && !result.length" class="no-result" role="status" aria-live="polite">
 					无结果
 				</div>
 
 				<menu
 					v-if="result.length"
+					id="search-results-list"
 					ref="list-result"
 					:key="result.length < 5 ? result.length : result[0]?.id"
+					role="listbox"
+					aria-label="搜索结果"
 					class="scrollcheck-y search-result"
 				>
 					<PopoverSearchItem
 						v-for="(item, itemIndex) in result"
+						:id="`search-option-${itemIndex}`"
 						:key="item.id"
 						v-bind="item"
+						role="option"
+						:aria-selected="activeIndex === itemIndex"
 						:class="{ active: activeIndex === itemIndex }"
 						@mousemove="updateActiveIndex(itemIndex)"
 					/>

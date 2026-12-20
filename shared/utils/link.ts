@@ -78,6 +78,7 @@ const schemePrefixPattern = /^[a-z][a-z\d+.-]*:\/\//i
 const bareHostPattern = /^[a-z0-9-]+(?:\.[a-z0-9-]+)+(?::\d+)?(?:[/?#]|$)/i
 const ipv4Pattern = /^(?:\d{1,3}\.){3}\d{1,3}$/
 const trailingDotPattern = /\.+$/
+const whitespacePattern = /\s+/
 
 export function getDomain(url: string) {
 	const value = url.trim()
@@ -183,4 +184,12 @@ export function safelyDecodeUriComponent(str: string) {
 	catch {
 		return str
 	}
+}
+
+/** 合并外部新标签页链接的 rel，避免 rehype/MDC 透传 rel="nofollow" 覆盖 noopener noreferrer。 */
+export function mergeExternalRel(existingRel?: string): string {
+	const tokens = new Set((existingRel ?? '').split(whitespacePattern).filter(Boolean))
+	tokens.add('noopener')
+	tokens.add('noreferrer')
+	return [...tokens].join(' ')
 }

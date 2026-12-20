@@ -98,10 +98,10 @@ onMounted(async () => {
 		<!-- 语言不采用绝对定位，因为和文件名占据互斥空间 -->
 		<span v-if="language" class="language">{{ language }}</span>
 		<div class="operations">
-			<button @click="isWrap = !isWrap">
+			<button type="button" :aria-pressed="isWrap" @click="isWrap = !isWrap">
 				{{ isWrap ? '横向滚动' : '自动换行' }}
 			</button>
-			<button @click="copy()">
+			<button type="button" aria-live="polite" @click="copy()">
 				{{ copied ? '已复制' : '复制' }}
 			</button>
 		</div>
