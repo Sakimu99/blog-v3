@@ -65,6 +65,11 @@ function createValidSiteFixture() {
 		join(dir, 'zhilu.opml'),
 		`<opml version="2.0"><head><dateCreated>Thu, 30 Apr 2026 16:00:00 GMT</dateCreated><dateModified>Tue, 10 Nov 2026 16:00:00 GMT</dateModified></head><body/></opml>`,
 	)
+	mkdirSync(join(dir, 'api'), { recursive: true })
+	writeFileSync(
+		join(dir, 'api/search.json'),
+		JSON.stringify([{ id: '/2026/10001-hello-world', title: 'Hello', titles: [], level: 1, content: 'hi' }]),
+	)
 	return dir
 }
 
@@ -93,6 +98,28 @@ describe('verify-generated invariants', () => {
 			expect(errors.some(e => e.includes('exactly 1 <h1>'))).toBe(true)
 			expect(errors.some(e => e.includes('<img> without alt'))).toBe(true)
 			expect(errors.some(e => e.includes('SSR TOC prerender'))).toBe(true)
+		}
+		finally {
+			rmSync(dir, { recursive: true, force: true })
+		}
+	})
+
+	it('catches oversized cover/blog images, 4x IPX variants, orphan kurisu_back.jpg, and #blog-root CSS regression', () => {
+		const dir = createValidSiteFixture()
+		try {
+			mkdirSync(join(dir, 'assets/cover'), { recursive: true })
+			mkdirSync(join(dir, '_ipx/w_2688&f_avif,webp/assets/cover'), { recursive: true })
+			writeFileSync(join(dir, 'assets/cover/huge.png'), Buffer.alloc(200 * 1024))
+			writeFileSync(join(dir, 'assets/kurisu_back.jpg'), Buffer.alloc(1024))
+			writeFileSync(join(dir, '_ipx/w_2688&f_avif,webp/assets/cover/huge.png'), Buffer.alloc(90 * 1024))
+			writeFileSync(join(dir, '_nuxt/entry.test.css'), '@font-face{src:url(../fonts/InterVariable-latin.woff2)}@font-face{src:url(../fonts/JetBrainsMono-latin.woff2)}#blog-root>:not(.site-scene,#modals-host){position:relative}')
+
+			const errors = verifyGeneratedOutput(dir)
+			expect(errors.some(e => e.includes('Content image exceeds budget'))).toBe(true)
+			expect(errors.some(e => e.includes('Overscaled 4x IPX variant'))).toBe(true)
+			expect(errors.some(e => e.includes('Rendered IPX image exceeds budget'))).toBe(true)
+			expect(errors.some(e => e.includes('kurisu_back.jpg'))).toBe(true)
+			expect(errors.some(e => e.includes('#blog-panel'))).toBe(true)
 		}
 		finally {
 			rmSync(dir, { recursive: true, force: true })

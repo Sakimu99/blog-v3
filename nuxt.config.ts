@@ -94,6 +94,7 @@ export default defineNuxtConfig({
 	// @keep-sorted
 	routeRules: {
 		...mapValues(redirectList, to => ({ redirect: { to, statusCode: 308 as const } })),
+		'/api/search.json': { prerender: true, headers: { 'Content-Type': 'application/json' } },
 		'/api/stats': { prerender: true, headers: { 'Content-Type': 'application/json' } },
 		'/atom.xml': { prerender: true, headers: { 'Content-Type': 'application/xml' } },
 		'/favicon.ico': { redirect: { to: blogConfig.favicon } },
@@ -200,6 +201,12 @@ ${pascalCase(packageJson.name)} ${packageJson.version}
 ${packageJson.homepage}
 ================================
 `)
+		},
+		'components:extend': (components) => {
+			// BlogHeader 已在侧栏静态引入，同步全局注册以支持 MDC `:blog-header` 且避免 Vite 静/动态混引告警
+			const header = components.find(c => c.pascalName === 'BlogHeader')
+			if (header)
+				header.global = 'sync'
 		},
 		'content:file:afterParse': (ctx) => {
 			const { permalink, path } = ctx.content as Record<string, string | undefined>

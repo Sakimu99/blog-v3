@@ -15,7 +15,7 @@ const defaultPagesOrigin = 'https://blog-v3-ac6.pages.dev'
 const cleanupCron = '17 2 * * *'
 const originTimeoutMs = 10_000
 const immutableAssetPrefixes = ['/_nuxt/', '/fonts/', '/_ipx/', '/assets/']
-const cacheableFeedPaths = new Set(['/atom.xml', '/zhilu.opml', '/sitemap.xml', '/llms.txt', '/robots.txt'])
+const cacheableFeedPaths = new Set(['/atom.xml', '/zhilu.opml', '/sitemap.xml', '/llms.txt', '/robots.txt', '/api/search.json'])
 const forwardedRequestHeaders = ['If-Modified-Since', 'If-None-Match', 'Range', 'If-Range'] as const
 const trailingSlashPattern = /\/+$/
 

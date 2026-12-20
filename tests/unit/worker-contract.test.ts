@@ -96,6 +96,7 @@ describe('worker.fetch edge proxy contract', () => {
 			['/zhilu.opml', 'text/x-opml; charset=utf-8'],
 			['/llms.txt', 'text/plain; charset=utf-8'],
 			['/robots.txt', 'text/plain; charset=utf-8'],
+			['/api/search.json', 'application/json; charset=utf-8'],
 		] as const
 
 		for (const [pathname, contentType] of paths) {

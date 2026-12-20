@@ -12,19 +12,20 @@ defineEmits<ModalEmits>()
 const appConfig = useAppConfig()
 const segmenter = Intl.Segmenter && new Intl.Segmenter(appConfig.language, { granularity: 'word' })
 
-// await useAsyncData() 会阻塞渲染
-const { data, status } = await useLazyAsyncData(
+interface SearchSection {
+	id: string
+	title: string
+	titles: string[]
+	level: number
+	content: string
+}
+
+// 使用构建期预渲染的 /api/search.json 按需加载搜索索引，避免首次打开搜索时下载 856KB sqlite3.wasm，
+// 同时绕开 @nuxt/content 客户端 dbPromises 失败后无法重试的缓存缺陷。
+const { data, status, refresh } = await useLazyAsyncData<SearchSection[]>(
 	'search',
-	() => {
-		const query = queryCollectionSearchSections('content', {
-			ignoredTags: ['pre'],
-		}).where('hidden', '=', false)
-
-		if (!import.meta.dev)
-			query.where('draft', '=', false)
-
-		return query
-	},
+	() => $fetch<SearchSection[]>('/api/search.json'),
+	{ server: false },
 )
 
 const miniSearch = new MiniSearch({
@@ -47,8 +48,9 @@ const dialogRef = ref<HTMLElement>()
 let previousFocus: HTMLElement | null = null
 
 const { word, debouncedWord } = storeToRefs(searchStore)
+const indexRevision = ref(0)
 const result = computed(() => {
-	void data.value
+	void indexRevision.value
 	return miniSearch.search(debouncedWord.value)
 })
 
@@ -92,11 +94,17 @@ function onDialogTab(event: KeyboardEvent) {
 	}
 }
 
-watch(status, (newStatus) => {
-	if (newStatus === 'success' && data.value) {
-		miniSearch.addAll(data.value)
-	}
-})
+watch(data, (sections) => {
+	miniSearch.removeAll()
+	if (sections?.length)
+		miniSearch.addAll(sections)
+	indexRevision.value++
+}, { immediate: true })
+
+function retryLoad() {
+	void refresh()
+	void focusInput()
+}
 
 watch(debouncedWord, () => {
 	activeIndex.value = 0
@@ -171,7 +179,18 @@ function openActiveItem() {
 			</form>
 
 			<TransitionGroup name="expand">
-				<div v-if="debouncedWord && status === 'success' && !result.length" class="no-result" role="status" aria-live="polite">
+				<div v-if="status === 'error'" key="search-error" class="search-error" role="alert">
+					<span>搜索索引加载失败，请检查网络后重试</span>
+					<button type="button" class="retry-btn" @click="retryLoad">
+						重试
+					</button>
+				</div>
+
+				<div v-else-if="debouncedWord && status === 'pending'" key="search-loading" class="no-result" role="status" aria-live="polite">
+					正在加载搜索索引…
+				</div>
+
+				<div v-else-if="debouncedWord && status === 'success' && !result.length" key="search-empty" class="no-result" role="status" aria-live="polite">
 					无结果
 				</div>
 
@@ -267,6 +286,32 @@ function openActiveItem() {
 	text-align: center;
 	color: var(--c-text-3);
 	transition: all 0.5s;
+}
+
+.search-error {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 0.75em;
+	min-height: 4.5em;
+	padding: 0 1em;
+	font-size: 0.9em;
+	color: var(--c-text-2);
+	transition: all 0.5s;
+}
+
+.retry-btn {
+	padding: 0.25em 0.8em;
+	border: 1px solid var(--c-primary);
+	border-radius: 0.45em;
+	background-color: var(--c-primary-soft);
+	color: var(--c-primary);
+	transition: background-color 0.2s, color 0.2s;
+
+	&:hover {
+		background-color: var(--c-primary);
+		color: var(--c-bg);
+	}
 }
 
 .search-result {

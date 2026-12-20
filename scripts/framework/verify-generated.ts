@@ -6,6 +6,8 @@ export interface VerifyOptions {
 	maxEntryRawBytes?: number
 	maxEntryBrotliBytes?: number
 	maxShareImageBytes?: number
+	maxContentImageBytes?: number
+	maxIpxImageBytes?: number
 	/** 需要校验 SSR TOC 预渲染的已发布文章路由 */
 	postRoutes?: string[]
 }
@@ -49,6 +51,8 @@ export function verifyGeneratedOutput(publicDir: string, options: VerifyOptions 
 	const maxEntryRawBytes = options.maxEntryRawBytes ?? 550 * 1024
 	const maxEntryBrotliBytes = options.maxEntryBrotliBytes ?? 170 * 1024
 	const maxShareImageBytes = options.maxShareImageBytes ?? 150 * 1024
+	const maxContentImageBytes = options.maxContentImageBytes ?? 150 * 1024
+	const maxIpxImageBytes = options.maxIpxImageBytes ?? 80 * 1024
 	const postRoutes = options.postRoutes ?? defaultPostRoutes
 
 	const homePath = resolveRouteHtmlPath(publicDir, '/')
@@ -74,6 +78,40 @@ export function verifyGeneratedOutput(publicDir: string, options: VerifyOptions 
 			errors.push(`Missing optimized background asset: ${rel}`)
 		else if (statSync(full).size > maxBytes)
 			errors.push(`Background asset too large (${statSync(full).size}B > ${maxBytes}B): ${rel}`)
+	}
+	if (existsSync(join(publicDir, 'assets/kurisu_back.jpg')))
+		errors.push('Legacy orphan asset assets/kurisu_back.jpg should be removed')
+
+	// 1.5 封面与正文插图体积预算 + IPX 缩放上限守卫（R12）
+	for (const relDir of ['assets/cover', 'assets/blog_image']) {
+		const dir = join(publicDir, relDir)
+		if (!existsSync(dir))
+			continue
+		for (const file of readdirSync(dir)) {
+			const size = statSync(join(dir, file)).size
+			if (size > maxContentImageBytes)
+				errors.push(`Content image exceeds budget (${size}B > ${maxContentImageBytes}B): ${relDir}/${file}`)
+		}
+	}
+
+	const ipxDir = join(publicDir, '_ipx')
+	if (existsSync(ipxDir)) {
+		const walkIpx = (dir: string) => {
+			for (const entry of readdirSync(dir, { withFileTypes: true })) {
+				const full = join(dir, entry.name)
+				if (entry.isDirectory()) {
+					if (entry.name.startsWith('w_2016') || entry.name.startsWith('w_2688'))
+						errors.push(`Overscaled 4x IPX variant should not be generated: _ipx/${entry.name}`)
+					walkIpx(full)
+				}
+				else {
+					const size = statSync(full).size
+					if (size > maxIpxImageBytes)
+						errors.push(`Rendered IPX image exceeds budget (${size}B > ${maxIpxImageBytes}B): ${full}`)
+				}
+			}
+		}
+		walkIpx(ipxDir)
 	}
 
 	// 2. 入口 CSS 守卫：使用新背景、自托管拉丁可变字体、合并为单/极少样式表（R1 + R3 + R8）
@@ -187,6 +225,23 @@ export function verifyGeneratedOutput(publicDir: string, options: VerifyOptions 
 		const opml = readFileSync(opmlPath, 'utf8')
 		if (!opml.includes('GMT</dateModified>') || !opml.includes('GMT</dateCreated>'))
 			errors.push('zhilu.opml head dates must use RFC 822 (GMT) format')
+	}
+
+	const searchIndexPath = join(publicDir, 'api/search.json')
+	if (!existsSync(searchIndexPath)) {
+		errors.push('Missing prerendered api/search.json search index')
+	}
+	else {
+		try {
+			const sections = JSON.parse(readFileSync(searchIndexPath, 'utf8')) as Array<{ id?: string }>
+			if (!Array.isArray(sections) || sections.length === 0)
+				errors.push('api/search.json must be a non-empty array of search sections')
+			else if (sections.some(s => typeof s.id === 'string' && s.id.includes('00001-example')))
+				errors.push('api/search.json leaked draft/hidden post 00001-example')
+		}
+		catch {
+			errors.push('api/search.json is not valid JSON')
+		}
 	}
 
 	// 6. 页面级 SSR TOC（R4）与无障碍不变量（R5）
