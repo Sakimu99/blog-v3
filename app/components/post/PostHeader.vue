@@ -25,6 +25,7 @@ const { copy, copied } = useCopy(shareText)
 		:src="image"
 		:alt="title"
 		:filter="coverFilter"
+		:zoom="false"
 		loading="eager"
 		decoding="sync"
 		fetchpriority="high"

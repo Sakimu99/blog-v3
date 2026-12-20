@@ -6,23 +6,69 @@ const props = defineProps<{
 	active?: string | number
 }>()
 
+const uid = useId()
 const activeTab = ref(Number(props.active) || 1)
+const tabButtons = ref<HTMLButtonElement[]>([])
+
+function selectTab(index: number) {
+	const count = props.tabs.length
+	if (!count)
+		return
+	const normalized = ((index - 1) % count + count) % count + 1
+	activeTab.value = normalized
+	tabButtons.value[normalized - 1]?.focus()
+}
+
+function onTabKeydown(event: KeyboardEvent, current: number) {
+	if (event.key === 'ArrowRight') {
+		event.preventDefault()
+		selectTab(current + 1)
+	}
+	else if (event.key === 'ArrowLeft') {
+		event.preventDefault()
+		selectTab(current - 1)
+	}
+	else if (event.key === 'Home') {
+		event.preventDefault()
+		selectTab(1)
+	}
+	else if (event.key === 'End') {
+		event.preventDefault()
+		selectTab(props.tabs.length)
+	}
+}
 </script>
 
 <template>
 <!-- BUG: MDC Tab插槽块内会吞代码缩进 -->
 <div :class="{ center }">
-	<div class="tabs">
+	<div class="tabs" role="tablist">
 		<button
 			v-for="(tab, tabIndex) in tabs"
+			:id="`${uid}-tab-${tabIndex + 1}`"
 			:key="tabIndex"
+			ref="tabButtons"
+			type="button"
+			role="tab"
+			:aria-selected="activeTab === tabIndex + 1"
+			:aria-controls="`${uid}-panel-${tabIndex + 1}`"
+			:tabindex="activeTab === tabIndex + 1 ? 0 : -1"
 			:class="{ active: activeTab === tabIndex + 1 }"
 			@click="activeTab = tabIndex + 1"
+			@keydown="onTabKeydown($event, tabIndex + 1)"
 		>
 			{{ tab }}
 		</button>
 	</div>
-	<div v-for="tabIndex in tabs.length" v-show="activeTab === tabIndex" :key="tabIndex" class="tab-content">
+	<div
+		v-for="tabIndex in tabs.length"
+		v-show="activeTab === tabIndex"
+		:id="`${uid}-panel-${tabIndex}`"
+		:key="tabIndex"
+		role="tabpanel"
+		:aria-labelledby="`${uid}-tab-${tabIndex}`"
+		class="tab-content"
+	>
 		<slot :name="`tab${tabIndex}`" />
 	</div>
 </div>

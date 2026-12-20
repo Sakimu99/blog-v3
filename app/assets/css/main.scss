@@ -233,3 +233,87 @@ img {
 		content: "⇥";
 	}
 }
+
+/* 打印样式：隐藏导航/侧栏/评论/悬浮操作，展开折叠代码块并恢复黑白高对比 */
+/* stylelint-disable declaration-no-important */
+@media print {
+	.site-scene,
+	#blog-sidebar,
+	#blog-aside,
+	#blog-panel,
+	.skip-link,
+	.blog-footer,
+	.z-comment,
+	.surround-post,
+	.z-slide,
+	.mobile-only,
+	.post-header .operations,
+	.z-codeblock .operations,
+	.z-codeblock .toggle-btn {
+		display: none !important;
+	}
+
+	:root,
+	body,
+	#blog-root,
+	#content > #main-content,
+	.post-reading {
+		background: #FFF !important;
+		color: #000 !important;
+		box-shadow: none !important;
+		border: none !important;
+		backdrop-filter: none !important;
+	}
+
+	#layout-shell,
+	#content,
+	#content > #main-content {
+		display: block !important;
+		width: 100% !important;
+		max-width: 100% !important;
+		min-height: auto !important;
+		margin: 0 !important;
+		padding: 0 !important;
+	}
+
+	.post-header.has-cover {
+		min-height: auto !important;
+		max-height: none !important;
+		background: none !important;
+		color: #000 !important;
+
+		.post-cover {
+			display: none !important;
+		}
+
+		.post-nav,
+		.post-title {
+			background: none !important;
+			text-shadow: none !important;
+			filter: none !important;
+		}
+	}
+
+	.z-codeblock,
+	.z-codeblock.collapsed {
+		max-height: none !important;
+		overflow: visible !important;
+		break-inside: avoid;
+
+		pre {
+			max-height: none !important;
+			overflow: visible !important;
+			white-space: pre-wrap !important;
+			overflow-wrap: anywhere !important;
+		}
+	}
+
+	h1, h2, h3, h4 {
+		break-after: avoid;
+	}
+
+	figure, table, blockquote {
+		break-inside: avoid;
+	}
+}
+/* stylelint-enable declaration-no-important */

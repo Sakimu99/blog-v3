@@ -20,7 +20,7 @@ function createValidSiteFixture() {
 	writeFileSync(join(dir, 'fonts/InterVariable-latin.woff2'), Buffer.alloc(256))
 	writeFileSync(join(dir, 'fonts/JetBrainsMono-latin.woff2'), Buffer.alloc(256))
 	writeFileSync(join(dir, '_nuxt/entry.test.js'), 'console.log("ok")')
-	writeFileSync(join(dir, '_nuxt/entry.test.css'), '@font-face{src:url(../fonts/InterVariable-latin.woff2)}@font-face{src:url(../fonts/JetBrainsMono-latin.woff2)}')
+	writeFileSync(join(dir, '_nuxt/entry.test.css'), '@font-face{src:url(../fonts/InterVariable-latin.woff2)}@font-face{src:url(../fonts/JetBrainsMono-latin.woff2)}@media print{body{color:#000}}@media (prefers-reduced-motion:reduce){*{animation-duration:.01ms}}')
 
 	const pageHtml = (og: string, extra = '') => `<!doctype html><html><head>
 <link rel="preload" as="image" href="/assets/bg/yuki-1280.webp" media="not all and (max-width: 768px)">

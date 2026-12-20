@@ -131,6 +131,10 @@ export function verifyGeneratedOutput(publicDir: string, options: VerifyOptions 
 			errors.push(`${primaryCssName} is missing self-hosted InterVariable / JetBrainsMono woff2 @font-face`)
 		if (primaryCss.includes('#blog-root>:not(.site-scene,#modals-host)'))
 			errors.push(`${primaryCssName} overrides fixed positioning of #blog-panel / .skip-link via #blog-root > :not(...)`)
+		if (!primaryCss.includes('@media print'))
+			errors.push(`${primaryCssName} is missing @media print stylesheet`)
+		if (!primaryCss.includes('prefers-reduced-motion'))
+			errors.push(`${primaryCssName} is missing prefers-reduced-motion rules`)
 	}
 	const homeCssLinkCount = homeHtml.match(nuxtCssLinkRe)?.length ?? 0
 	if (homeCssLinkCount > 2)

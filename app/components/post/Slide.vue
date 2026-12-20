@@ -8,6 +8,12 @@ defineProps<{ list: ArticleProps[] }>()
 
 const appConfig = useAppConfig()
 const compConf = computed(() => appConfig.component.slide)
+const reducedMotion = usePreferredReducedMotion()
+const autoplayPlugin = Autoplay({
+	playOnInit: reducedMotion.value !== 'reduce',
+	stopOnInteraction: false,
+	stopOnMouseEnter: true,
+})
 
 // @keep-sorted
 const [carouselEl, carouselApi] = emblaCarouselVue({
@@ -15,9 +21,16 @@ const [carouselEl, carouselApi] = emblaCarouselVue({
 	loop: true,
 	skipSnaps: true,
 }, [
-	Autoplay({ stopOnInteraction: false, stopOnMouseEnter: true }),
+	autoplayPlugin,
 	WheelGesturesPlugin(),
 ])
+
+watch(reducedMotion, (mode) => {
+	if (mode === 'reduce')
+		autoplayPlugin.stop()
+	else
+		autoplayPlugin.play()
+})
 
 // 鼠标横向滚动 / Shift + 纵向滚轮事件
 useEventListener(carouselEl, 'wheel', (e) => {

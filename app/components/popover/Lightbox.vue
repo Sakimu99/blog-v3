@@ -3,7 +3,7 @@ import type { CSSProperties } from 'vue'
 
 defineOptions({ inheritAttrs: false })
 
-defineProps<{
+const props = defineProps<{
 	el: HTMLImageElement
 	caption?: string | Component
 	open?: boolean
@@ -13,6 +13,27 @@ defineProps<{
 defineEmits<{
 	close: []
 }>()
+
+const reducedMotion = usePreferredReducedMotion()
+const closeBtnRef = ref<HTMLButtonElement>()
+let previousFocus: HTMLElement | null = null
+
+watch(() => props.open, (isOpen) => {
+	if (isOpen) {
+		previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
+		void nextTick(() => closeBtnRef.value?.focus())
+	}
+	else if (previousFocus) {
+		const target = previousFocus
+		previousFocus = null
+		void nextTick(() => target.focus())
+	}
+}, { immediate: true })
+
+function onDialogTab(event: KeyboardEvent) {
+	event.preventDefault()
+	closeBtnRef.value?.focus()
+}
 </script>
 
 <template>
@@ -20,6 +41,7 @@ defineEmits<{
 	v-bind="$attrs"
 	:target="el"
 	:open
+	:duration="reducedMotion === 'reduce' ? 0 : undefined"
 	:style
 	clamp
 	:rate=".8"
@@ -27,11 +49,21 @@ defineEmits<{
 />
 
 <Transition>
-	<div v-if="open" class="tooltip" :style="{ zIndex: style?.zIndex }">
+	<div
+		v-if="open"
+		class="tooltip"
+		role="dialog"
+		aria-modal="true"
+		aria-label="图片预览"
+		:style="{ zIndex: style?.zIndex }"
+		@keydown.tab="onDialogTab"
+	>
 		<span v-if="caption" class="caption">
 			<component :is="() => toValue(caption)" />
 		</span>
 		<button
+			ref="closeBtnRef"
+			type="button"
 			class="close"
 			aria-label="关闭灯箱"
 			@click="$emit('close')"

@@ -36,8 +36,13 @@ const { open } = modalStore.use(
 		class="image"
 		:style="{ cursor: zoom && 'zoom-in' }"
 		:alt="caption || alt"
+		:role="zoom ? 'button' : undefined"
+		:tabindex="zoom ? 0 : undefined"
+		:aria-label="zoom ? `放大查看图片${caption || alt ? `：${caption || alt}` : ''}` : undefined"
 		:src :width :height :mirror :filter :densities :loading :decoding :fetchpriority
 		@click="zoom && open()"
+		@keydown.enter.prevent="zoom && open()"
+		@keydown.space.prevent="zoom && open()"
 	/>
 	<figcaption v-if="caption || $slots.caption" aria-hidden>
 		<slot name="caption">
