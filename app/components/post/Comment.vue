@@ -1,10 +1,15 @@
 <script setup lang="ts">
 const appConfig = useAppConfig()
 const commentEl = useTemplateRef<HTMLDivElement>('comment')
+let mountedScript = false
+let observer: IntersectionObserver | undefined
 
-onMounted(() => {
-	if (!commentEl.value)
+function mountGiscus() {
+	if (mountedScript || !commentEl.value)
 		return
+	mountedScript = true
+	observer?.disconnect()
+	observer = undefined
 
 	// Giscus 会根据页面路径加载或创建对应的 GitHub Discussion。
 	const { giscus } = appConfig
@@ -21,6 +26,7 @@ onMounted(() => {
 		categoryId: giscus.categoryId,
 		inputPosition: giscus.inputPosition,
 		lang: giscus.lang,
+		loading: 'lazy',
 		mapping: giscus.mapping,
 		reactionsEnabled: giscus.reactionsEnabled,
 		repo: giscus.repo,
@@ -31,6 +37,37 @@ onMounted(() => {
 
 	// 清空服务端占位文本，并防止客户端重复挂载 iframe。
 	commentEl.value.replaceChildren(script)
+}
+
+function onHashChange() {
+	if (window.location.hash === '#comments')
+		mountGiscus()
+}
+
+onMounted(() => {
+	if (!commentEl.value)
+		return
+
+	if (window.location.hash === '#comments' || typeof IntersectionObserver === 'undefined') {
+		mountGiscus()
+		return
+	}
+
+	window.addEventListener('hashchange', onHashChange)
+	observer = new IntersectionObserver(
+		(entries) => {
+			if (entries.some(entry => entry.isIntersecting))
+				mountGiscus()
+		},
+		{ rootMargin: '400px 0px' },
+	)
+	observer.observe(commentEl.value)
+})
+
+onBeforeUnmount(() => {
+	window.removeEventListener('hashchange', onHashChange)
+	observer?.disconnect()
+	observer = undefined
 })
 </script>
 
@@ -41,7 +78,7 @@ onMounted(() => {
 	</h3>
 
 	<div ref="comment" class="giscus">
-		<p>评论加载中...</p>
+		<p>滚动至此处自动加载评论...</p>
 	</div>
 </section>
 </template>

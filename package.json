@@ -23,7 +23,7 @@
     "worker:dev": "wrangler dev",
     "worker:types": "wrangler types ./worker/worker-configuration.d.ts",
     "bump": "pnpx taze -w && rimraf pnpm-lock.yaml && pnpm update && pnpm dedupe",
-    "lint": "eslint && stylelint '**/*.{vue,scss}'",
+    "lint": "eslint --max-warnings=0 && stylelint '**/*.{vue,scss}'",
     "lint:fix": "eslint --fix && stylelint '**/*.{vue,scss}' --fix",
     "typecheck": "nuxt prepare && tsc --noEmit",
     "test:unit": "vitest run",
