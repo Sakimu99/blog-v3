@@ -37,6 +37,15 @@ function checkUndoable(event: InputEvent) {
 	showUndo.value = props.code !== (event.target as Element).textContent
 }
 
+let unmounted = false
+let shikiMount: { dispose: () => boolean } | undefined
+
+onBeforeUnmount(() => {
+	unmounted = true
+	shikiMount?.dispose()
+	shikiMount = undefined
+})
+
 onMounted(async () => {
 	try {
 		const [shiki, { createPlainShiki }, { getShikiOptions }] = await Promise.all([
@@ -44,13 +53,15 @@ onMounted(async () => {
 			import('plain-shiki'),
 			import('~/shiki/options'),
 		])
+		if (unmounted)
+			return
 		await shikiStore.loadLang(language.value)
 
 		// 上述异步加载期间组件可能已卸载，此时模板引用为空，不应继续挂载
-		if (!codeInput.value)
+		if (unmounted || !codeInput.value)
 			return
 
-		createPlainShiki(shiki).mount(
+		shikiMount = createPlainShiki(shiki).mount(
 			codeInput.value,
 			getShikiOptions(language.value),
 		)

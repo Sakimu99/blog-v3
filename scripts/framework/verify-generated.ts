@@ -30,11 +30,114 @@ const targetBlankAnchorRe = /<a\s[^>]*target="_blank"[^>]*>/gi
 const asideTocRe = /<aside\s[^>]*id="blog-aside"[^>]*>([\s\S]*?)<\/aside>/i
 const homeLastmodRe = /<loc>https:\/\/blog\.sakimu\.com\/<\/loc>\s*<lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/
 const archiveLastmodRe = /<loc>https:\/\/blog\.sakimu\.com\/archive<\/loc>\s*<lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/
+const siteOrigin = 'https://blog.sakimu.com'
 const sitemapLocRe = /<loc>([^<]+)<\/loc>/g
 const iconLinkTagRe = /<link\s[^>]*\brel="[^"]*\bicon\b[^"]*"[^>]*>/i
+const canonicalLinkTagRe = /<link\s[^>]*\brel="canonical"[^>]*>/i
+const ogUrlMetaTagRe = /<meta\s[^>]*\bproperty="og:url"[^>]*>/i
+const ogImageMetaTagRe = /<meta\s[^>]*\bproperty="og:image"[^>]*>/i
+const twitterImageMetaTagRe = /<meta\s[^>]*\bname="twitter:image"[^>]*>/i
+const robotsMetaTagRe = /<meta\s[^>]*\bname="robots"[^>]*>/i
 const hrefAttrRe = /\bhref="([^"]+)"/i
+const contentAttrRe = /\bcontent="([^"]+)"/i
+const buttonOpenTagRe = /<button\b[^>]*>/gi
+const buttonTypeAttrRe = /\btype="(?:button|submit|reset)"/i
 const leadingSlashesRe = /^\/+/
 const atomEntryRe = /<entry>[\s\S]*?<\/entry>/g
+const headerLineSplitRe = /\r?\n/
+const indentedLineRe = /^\s/
+const regexSpecialCharsRe = /[.+?^${}()|[\]\\]/g
+const wildcardStarRe = /\*/g
+const queryOrHashRe = /[?#].*$/
+
+const sampleHeaderPaths = [
+	'/',
+	'/archive',
+	'/assets/bg/yuki-1280.webp',
+	'/fonts/InterVariable-latin.woff2',
+	'/_ipx/w_480/test.webp',
+	'/atom.xml',
+	'/zhilu.opml',
+	'/sitemap.xml',
+	'/llms.txt',
+	'/robots.txt',
+	'/api/search.json',
+	'/api/probes',
+	'/preview',
+	'/preview/draft',
+	'/404.html',
+]
+
+const noindexHeaderPaths = new Set([
+	'/api/search.json',
+	'/api/probes',
+	'/preview',
+	'/preview/draft',
+	'/404.html',
+])
+
+function resolveLocalSiteAsset(url: string): string | undefined {
+	const rawPath = url.startsWith(`${siteOrigin}/`)
+		? url.slice(siteOrigin.length)
+		: url.startsWith('/') && !url.startsWith('//')
+			? url
+			: undefined
+	if (!rawPath)
+		return undefined
+	return rawPath.replace(queryOrHashRe, '').replace(leadingSlashesRe, '')
+}
+
+function verifyPublicHeadersFile(publicDir: string, errors: string[]): void {
+	const headersPath = join(publicDir, '_headers')
+	if (!existsSync(headersPath))
+		return
+
+	const rules: Array<{ pattern: RegExp, entries: Array<[string, string]> }> = []
+	let current: { pattern: RegExp, entries: Array<[string, string]> } | undefined
+	for (const raw of readFileSync(headersPath, 'utf8').split(headerLineSplitRe)) {
+		const trimmed = raw.trim()
+		if (!trimmed || trimmed.startsWith('#'))
+			continue
+		if (!indentedLineRe.test(raw)) {
+			const escaped = trimmed.replace(regexSpecialCharsRe, '\\$&').replace(wildcardStarRe, '.*')
+			current = { pattern: new RegExp(`^${escaped}$`), entries: [] }
+			rules.push(current)
+			continue
+		}
+		if (current && trimmed.includes(':')) {
+			const idx = trimmed.indexOf(':')
+			current.entries.push([trimmed.slice(0, idx).trim().toLowerCase(), trimmed.slice(idx + 1).trim()])
+		}
+	}
+
+	for (const samplePath of sampleHeaderPaths) {
+		const merged = new Map<string, string[]>()
+		for (const rule of rules) {
+			if (!rule.pattern.test(samplePath))
+				continue
+			for (const [k, v] of rule.entries) {
+				const list = merged.get(k) ?? []
+				list.push(v)
+				merged.set(k, list)
+			}
+		}
+		for (const key of ['cache-control', 'x-robots-tag']) {
+			const values = merged.get(key) ?? []
+			if (values.length > 1)
+				errors.push(`_headers duplicates ${key} on ${samplePath}: ${values.join(', ')}`)
+		}
+		if (noindexHeaderPaths.has(samplePath)) {
+			const robots = (merged.get('x-robots-tag') ?? []).join(', ')
+			if (robots !== 'noindex, nofollow')
+				errors.push(`_headers missing exact noindex, nofollow on ${samplePath} (got "${robots}")`)
+		}
+		if (samplePath === '/404.html') {
+			const cacheControl = (merged.get('cache-control') ?? []).join(', ')
+			if (cacheControl !== 'no-store')
+				errors.push(`_headers must set Cache-Control: no-store on /404.html (got "${cacheControl}")`)
+		}
+	}
+}
 
 /** 同时兼容本地（route/index.html）与 CI autoSubfolderIndex=false（route.html）。 */
 export function resolveRouteHtmlPath(publicDir: string, route: string): string | undefined {
@@ -236,8 +339,21 @@ export function verifyGeneratedOutput(publicDir: string, options: VerifyOptions 
 			errors.push('robots.txt is missing Disallow: /preview')
 	}
 
-	if (!existsSync(join(publicDir, '404.html')))
+	const notFoundPath = join(publicDir, '404.html')
+	if (!existsSync(notFoundPath)) {
 		errors.push('Missing generated 404.html')
+	}
+	else {
+		const notFoundHtml = readFileSync(notFoundPath, 'utf8')
+		const notFoundRobots = robotsMetaTagRe.exec(notFoundHtml)?.[0]
+		const notFoundRobotsVal = notFoundRobots ? contentAttrRe.exec(notFoundRobots)?.[1] : undefined
+		if (!notFoundRobotsVal?.includes('noindex'))
+			errors.push('404.html is missing noindex robots meta tag')
+		if (canonicalLinkTagRe.test(notFoundHtml))
+			errors.push('404.html should not emit a canonical link tag')
+	}
+
+	verifyPublicHeadersFile(publicDir, errors)
 
 	const iconTag = iconLinkTagRe.exec(homeHtml)?.[0]
 	const iconHref = iconTag ? hrefAttrRe.exec(iconTag)?.[1] : undefined
@@ -330,8 +446,36 @@ export function verifyGeneratedOutput(publicDir: string, options: VerifyOptions 
 				errors.push(`Route ${route} has target="_blank" link missing noopener/noreferrer: ${aMatch[0].slice(0, 100)}`)
 		}
 
-		if (!html.includes('property="og:image"') || !html.includes('name="twitter:image"'))
+		for (const btnMatch of html.matchAll(buttonOpenTagRe)) {
+			if (!buttonTypeAttrRe.test(btnMatch[0]))
+				errors.push(`Route ${route} has <button> without explicit type attribute: ${btnMatch[0].slice(0, 100)}`)
+		}
+
+		const expectedUrl = `${siteOrigin}${route}`
+		const canonicalTag = canonicalLinkTagRe.exec(html)?.[0]
+		const canonicalHref = canonicalTag ? hrefAttrRe.exec(canonicalTag)?.[1] : undefined
+		if (canonicalHref !== expectedUrl)
+			errors.push(`Route ${route} canonical "${canonicalHref ?? 'missing'}" !== "${expectedUrl}"`)
+
+		const ogUrlTag = ogUrlMetaTagRe.exec(html)?.[0]
+		const ogUrlContent = ogUrlTag ? contentAttrRe.exec(ogUrlTag)?.[1] : undefined
+		if (ogUrlContent !== expectedUrl)
+			errors.push(`Route ${route} og:url "${ogUrlContent ?? 'missing'}" !== "${expectedUrl}"`)
+
+		const ogImgTag = ogImageMetaTagRe.exec(html)?.[0]
+		const ogImgUrl = ogImgTag ? contentAttrRe.exec(ogImgTag)?.[1] : undefined
+		const twImgTag = twitterImageMetaTagRe.exec(html)?.[0]
+		const twImgUrl = twImgTag ? contentAttrRe.exec(twImgTag)?.[1] : undefined
+		if (!ogImgUrl || !twImgUrl) {
 			errors.push(`Route ${route} is missing og:image or twitter:image`)
+		}
+		else {
+			for (const [label, imgUrl] of [['og:image', ogImgUrl], ['twitter:image', twImgUrl]] as const) {
+				const relAsset = resolveLocalSiteAsset(imgUrl)
+				if (relAsset && !existsSync(join(publicDir, relAsset)))
+					errors.push(`Route ${route} ${label} asset missing on disk: /${relAsset}`)
+			}
+		}
 
 		if (postRoutes.includes(route)) {
 			const asideMatch = asideTocRe.exec(html)

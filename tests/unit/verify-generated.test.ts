@@ -22,10 +22,12 @@ function createValidSiteFixture() {
 	writeFileSync(join(dir, '_nuxt/entry.test.js'), 'console.log("ok")')
 	writeFileSync(join(dir, '_nuxt/entry.test.css'), '@font-face{src:url(../fonts/InterVariable-latin.woff2)}@font-face{src:url(../fonts/JetBrainsMono-latin.woff2)}@media print{body{color:#000}}@media (prefers-reduced-motion:reduce){*{animation-duration:.01ms}}')
 
-	const pageHtml = (og: string, extra = '') => `<!doctype html><html><head>
+	const pageHtml = (route: string, og: string, extra = '') => `<!doctype html><html><head>
 <link rel="icon" href="https://q.qlogo.cn/headimg_dl?dst_uin=2811363539&spec=5">
+<link rel="canonical" href="https://blog.sakimu.com${route}">
 <link rel="preload" as="image" href="/assets/bg/yuki-1280.webp" media="not all and (max-width: 768px)">
 <link rel="preload" as="image" href="/assets/bg/yuki-640.webp" media="(max-width: 768px)">
+<meta property="og:url" content="https://blog.sakimu.com${route}">
 <meta property="og:image" content="${og}">
 <meta name="twitter:image" content="${og}">
 <script type="module" src="/_nuxt/entry.test.js"></script>
@@ -35,9 +37,9 @@ function createValidSiteFixture() {
 <main id="main-content"><h1>Title</h1><img src="/a.png" alt="ok"></main>${extra}
 </body></html>`
 
-	writeFileSync(join(dir, 'index.html'), pageHtml('https://blog.sakimu.com/assets/share/default.jpg'))
+	writeFileSync(join(dir, 'index.html'), pageHtml('/', 'https://blog.sakimu.com/assets/share/default.jpg'))
 	for (const route of ['archive', 'link', 'servers', 'tools'])
-		writeFileSync(join(dir, `${route}.html`), pageHtml('https://blog.sakimu.com/assets/share/default.jpg'))
+		writeFileSync(join(dir, `${route}.html`), pageHtml(`/${route}`, 'https://blog.sakimu.com/assets/share/default.jpg'))
 
 	mkdirSync(join(dir, '2026'), { recursive: true })
 	for (const slug of ['10001-hello-world', '10004-weixin-hermes-bot', '10005-blog-giscus-comment']) {
@@ -45,6 +47,7 @@ function createValidSiteFixture() {
 		writeFileSync(
 			join(dir, '2026', slug, 'index.html'),
 			pageHtml(
+				`/2026/${slug}`,
 				'https://blog.sakimu.com/assets/share/cover-post.jpg',
 				'<meta property="article:published_time" content="2026-08-01T18:30:00.000Z"><script type="application/ld+json">{"@type":"BlogPosting"}</script><aside id="blog-aside"><ol><li><a href="#sec">Sec</a></li></ol></aside>',
 			),
@@ -62,7 +65,11 @@ function createValidSiteFixture() {
 		join(dir, 'robots.txt'),
 		'User-agent: *\nDisallow: /preview\nSitemap: https://blog.sakimu.com/sitemap.xml\n',
 	)
-	writeFileSync(join(dir, '404.html'), '<!doctype html><html><body><h1>404</h1></body></html>')
+	writeFileSync(join(dir, '404.html'), '<!doctype html><html><head><meta name="robots" content="noindex, nofollow"></head><body><h1>404</h1></body></html>')
+	writeFileSync(
+		join(dir, '_headers'),
+		'/*\n  X-Content-Type-Options: nosniff\n/api/*\n  X-Robots-Tag: noindex, nofollow\n/api/search.json\n  Cache-Control: public, max-age=3600\n/preview\n  X-Robots-Tag: noindex, nofollow\n/preview/*\n  X-Robots-Tag: noindex, nofollow\n/404.html\n  X-Robots-Tag: noindex, nofollow\n  Cache-Control: no-store\n',
+	)
 	writeFileSync(
 		join(dir, 'atom.xml'),
 		`<feed xmlns="http://www.w3.org/2005/Atom"><entry><updated>2026-08-01T18:30:00.000Z</updated><content><![CDATA[<img src="https://blog.sakimu.com/assets/share/cover-post.jpg" />]]></content></entry></feed>`,
@@ -156,6 +163,37 @@ describe('verify-generated invariants', () => {
 			expect(errors.some(e => e.includes('robots.txt is missing Disallow: /preview'))).toBe(true)
 			expect(errors.some(e => e.includes('Missing generated 404.html'))).toBe(true)
 			expect(errors.some(e => e.includes('local favicon missing on disk'))).toBe(true)
+		}
+		finally {
+			rmSync(dir, { recursive: true, force: true })
+		}
+	})
+
+	it('catches canonical/og:url drift, missing local og:image, 404 canonical, untyped buttons, and duplicate _headers', () => {
+		const dir = createValidSiteFixture()
+		try {
+			writeFileSync(
+				join(dir, 'archive.html'),
+				'<!doctype html><html><head><link rel="canonical" href="https://blog.sakimu.com/wrong"><meta property="og:url" content="https://blog.sakimu.com/wrong"><meta property="og:image" content="https://blog.sakimu.com/assets/share/missing.jpg"><meta name="twitter:image" content="https://blog.sakimu.com/assets/share/missing.jpg"></head><body><a href="#main-content" class="skip-link">Skip</a><button class="oops">Click</button><main id="main-content"><h1>Archive</h1></main></body></html>',
+			)
+			writeFileSync(
+				join(dir, '404.html'),
+				'<!doctype html><html><head><link rel="canonical" href="https://blog.sakimu.com/404.html"></head><body><h1>404</h1></body></html>',
+			)
+			writeFileSync(
+				join(dir, '_headers'),
+				'/api/*\n  X-Robots-Tag: noindex, nofollow\n/api/search.json\n  X-Robots-Tag: noindex, nofollow\n  Cache-Control: public, max-age=3600\n/404.html\n  X-Robots-Tag: noindex, nofollow\n',
+			)
+
+			const errors = verifyGeneratedOutput(dir)
+			expect(errors.some(e => e.includes('Route /archive canonical'))).toBe(true)
+			expect(errors.some(e => e.includes('Route /archive og:url'))).toBe(true)
+			expect(errors.some(e => e.includes('Route /archive og:image asset missing on disk'))).toBe(true)
+			expect(errors.some(e => e.includes('Route /archive has <button> without explicit type'))).toBe(true)
+			expect(errors.some(e => e.includes('404.html is missing noindex'))).toBe(true)
+			expect(errors.some(e => e.includes('404.html should not emit a canonical'))).toBe(true)
+			expect(errors.some(e => e.includes('_headers duplicates x-robots-tag on /api/search.json'))).toBe(true)
+			expect(errors.some(e => e.includes('_headers must set Cache-Control: no-store on /404.html'))).toBe(true)
 		}
 		finally {
 			rmSync(dir, { recursive: true, force: true })

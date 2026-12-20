@@ -352,10 +352,12 @@ async function main() {
 						const id = el.getAttribute('id')
 						return !(id && document.querySelector(`label[for="${CSS.escape(id)}"]`))
 					}).length
+					const untypedButtons = Array.from(document.querySelectorAll('button')).filter(b => !b.getAttribute('type')).length
 					return {
 						ovfX: Math.max(0, document.documentElement.scrollWidth - window.innerWidth),
 						cls: Number((globalThis.__cls || 0).toFixed(4)),
 						unlabeledControls,
+						untypedButtons,
 					}
 				})
 
@@ -365,6 +367,8 @@ async function main() {
 					failures.push(`${vpName} ${routePath}: CLS ${stats.cls} > 0.05`)
 				if (stats.unlabeledControls > 0)
 					failures.push(`${vpName} ${routePath}: unlabeled form controls (${stats.unlabeledControls})`)
+				if (stats.untypedButtons > 0)
+					failures.push(`${vpName} ${routePath}: untyped <button> elements (${stats.untypedButtons})`)
 				if (eagerSearchHits > 0)
 					failures.push(`${vpName} ${routePath}: eager search/sqlite fetch (${eagerSearchHits})`)
 				if (consoleErrors.length)
@@ -455,8 +459,9 @@ async function main() {
 			await page.fill('[role="dialog"] input.search-input', 'Giscus')
 			await page.waitForSelector('#search-results-list [role="option"]', { timeout: 5000 })
 			const retryCount = await page.locator('#search-results-list [role="option"]').count()
-			if (retryCount < 1)
-				failures.push('Search retry recovery returned 0 results')
+			const searchLiveCount = (await page.locator('[role="dialog"] .sr-only[role="status"][aria-live="polite"]').textContent())?.trim() || ''
+			if (retryCount < 1 || !searchLiveCount.includes('找到'))
+				failures.push(`Search retry recovery or live count failed: count=${retryCount}, status="${searchLiveCount}"`)
 
 			await page.keyboard.press('Escape')
 			await page.waitForTimeout(250)
@@ -479,12 +484,16 @@ async function main() {
 			await context.close()
 		}
 
-		// 3.5 Path-specific _headers parity (/api/search.json, /preview, /404.html — exact single noindex header)
+		// 3.5 Path-specific _headers parity (/api/search.json, /preview, /404.html — exact single noindex & cache headers)
 		for (const noIndexPath of ['/api/search.json', '/preview', '/404.html']) {
 			const res = await fetch(`${origin}${noIndexPath}`)
 			const robots = res.headers.get('x-robots-tag')
 			if (robots !== 'noindex, nofollow')
 				failures.push(`_headers parity failed on ${noIndexPath}: X-Robots-Tag=${robots}`)
+			if (noIndexPath === '/404.html' && res.headers.get('cache-control') !== 'no-store')
+				failures.push(`_headers parity failed on /404.html: Cache-Control=${res.headers.get('cache-control')}`)
+			if (noIndexPath === '/api/search.json' && res.headers.get('cache-control') !== 'public, max-age=3600, stale-while-revalidate=86400')
+				failures.push(`_headers parity failed on /api/search.json: Cache-Control=${res.headers.get('cache-control')}`)
 		}
 
 		// 4. Lightbox, ProsePre collapse/copy, Tabs, /servers a11y, /404 recovery, reduced-motion, @media print & full SPA nav
@@ -565,8 +574,15 @@ async function main() {
 			if (!tocHref || !tocJumpOk)
 				failures.push(`Article TOC jump failed: href=${tocHref}`)
 
-			// @media print check on post page + ProsePre collapse & copy feedback
+			// @media print check on post page + PostHeader share & ProsePre collapse/copy feedback
 			await page.goto(`${origin}/2026/10005-blog-giscus-comment`, { waitUntil: 'networkidle' })
+			const shareBtn = page.locator('.post-header .operations button[type="button"][aria-live="polite"]').first()
+			const shareBefore = (await shareBtn.textContent())?.trim()
+			await shareBtn.click()
+			await page.waitForTimeout(100)
+			const shareAfter = (await shareBtn.textContent())?.trim()
+			if (shareBefore !== '文字分享' || shareAfter !== '已复制')
+				failures.push(`PostHeader share copy feedback failed: before=${shareBefore} after=${shareAfter}`)
 			const toggleBtn = page.locator('.z-codeblock button.toggle-btn').first()
 			const toggleType = await toggleBtn.getAttribute('type')
 			const expandedBefore = await toggleBtn.getAttribute('aria-expanded')

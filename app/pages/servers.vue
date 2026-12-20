@@ -311,7 +311,7 @@ function onDetailsToggle(event: Event) {
 			</div>
 
 			<div class="status-hero-footer">
-				<div class="overall-state" aria-live="polite">
+				<div class="overall-state" role="status" aria-live="polite">
 					<span class="state-light" aria-hidden="true" :class="{ 'is-down': offlineCount > 0, 'is-waiting': unknownCount === servers.length || isStale || requestState === 'error' }" />
 					<strong>{{ overallLabel }}</strong>
 					<span>{{ dashboard ? `更新于 ${formatTime(dashboard.generatedAt)}${isStale ? '（可能已过期）' : ''}` : '等待首次同步' }}</span>
@@ -328,7 +328,7 @@ function onDetailsToggle(event: Event) {
 			</div>
 		</header>
 
-		<div v-if="requestState === 'error' && dashboard" class="status-notice reading-card" role="status">
+		<div v-if="requestState === 'error' && dashboard" class="status-notice reading-card" role="status" aria-live="polite">
 			<Icon name="tabler:cloud-off" aria-hidden="true" />
 			<div>
 				<strong>自动刷新失败（已连续 {{ consecutiveFailures }} 次）</strong>
@@ -338,7 +338,7 @@ function onDetailsToggle(event: Event) {
 				重试
 			</button>
 		</div>
-		<div v-else-if="requestState === 'error'" class="status-notice reading-card" role="status">
+		<div v-else-if="requestState === 'error'" class="status-notice reading-card" role="status" aria-live="polite">
 			<Icon name="tabler:cloud-off" aria-hidden="true" />
 			<div>
 				<strong>监控数据暂不可用</strong>

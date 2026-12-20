@@ -7,12 +7,19 @@ export interface ButtonProps {
 	to?: string
 	desc?: string
 	primary?: boolean
+	type?: 'button' | 'submit' | 'reset'
 }
 defineProps<ButtonProps>()
 </script>
 
 <template>
-<component :is="to ? UtilLink : 'button'" :to class="button" :class="{ primary }">
+<component
+	:is="to ? UtilLink : 'button'"
+	:to
+	:type="to ? undefined : (type ?? 'button')"
+	class="button"
+	:class="{ primary }"
+>
 	<div class="button-main">
 		<Icon v-if="icon" :name="icon" />
 		<slot>{{ text }}</slot>

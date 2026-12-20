@@ -260,6 +260,9 @@ function openActiveItem() {
 					关闭
 				</div>
 			</TransitionGroup>
+			<div class="sr-only" role="status" aria-live="polite">
+				{{ debouncedWord && status === 'success' && result.length ? `找到 ${result.length} 条结果` : '' }}
+			</div>
 		</div>
 	</div>
 </Transition>
@@ -366,6 +369,17 @@ function openActiveItem() {
 	text-align: center;
 	color: var(--c-text-3);
 	transition: all 0.5s;
+}
+
+.sr-only {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	margin: -1px;
+	padding: 0;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
 }
 
 .expand-enter-active,

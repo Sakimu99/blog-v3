@@ -36,14 +36,16 @@ if (props.avoid) {
 	<template v-for="i in pageArr" :key="i">
 		<button
 			v-if="Number.isFinite(i)"
+			type="button"
 			class="pagination-num"
 			:class="{ active: i === page }"
 			:aria-label="`第${i}页`"
+			:aria-current="i === page ? 'page' : undefined"
 			@click="page = i"
 			v-text="i"
 		/>
 		<!-- TODO: 点击后自主选择目标页面 -->
-		<button v-else disabled class="pagination-num">
+		<button v-else type="button" disabled aria-hidden="true" class="pagination-num">
 			…
 		</button>
 	</template>

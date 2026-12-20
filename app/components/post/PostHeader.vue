@@ -35,7 +35,8 @@ const { copy, copied } = useCopy(shareText)
 			<Icon v-show="false" name="tabler:check" />
 			<ZButton
 				:icon="copied ? 'tabler:check' : 'tabler:share'"
-				text="文字分享"
+				:text="copied ? '已复制' : '文字分享'"
+				aria-live="polite"
 				@click="copy()"
 			/>
 		</div>

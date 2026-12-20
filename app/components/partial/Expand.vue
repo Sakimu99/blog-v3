@@ -15,8 +15,8 @@ const expand = defineModel<boolean>()
 		</div>
 	</Transition>
 
-	<button class="toggle-btn" :class="{ 'in-place': inPlace }" @click="expand = !expand">
-		<Icon class="toggle-icon" :class="{ expand }" name="tabler:chevrons-down" />
+	<button type="button" class="toggle-btn" :class="{ 'in-place': inPlace }" :aria-expanded="Boolean(expand)" @click="expand = !expand">
+		<Icon class="toggle-icon" :class="{ expand }" name="tabler:chevrons-down" aria-hidden="true" />
 		<span>{{ `${expand ? '收起' : '展开'}${name}` }}</span>
 	</button>
 </div>

@@ -1,8 +1,21 @@
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { computed, effectScope, nextTick, onScopeDispose, ref, shallowRef, watch } from 'vue'
 
 const buttonTagRe = /<button\b[^>]*>/g
+const buttonTypeBindingRe = /(?:^|\s):?type\s*=/
+
+function walkVueFiles(dir: string, out: string[] = []): string[] {
+	for (const entry of readdirSync(dir, { withFileTypes: true })) {
+		const full = join(dir, entry.name)
+		if (entry.isDirectory())
+			walkVueFiles(full, out)
+		else if (entry.name.endsWith('.vue'))
+			out.push(full)
+	}
+	return out
+}
 
 afterEach(() => {
 	vi.unstubAllGlobals()
@@ -87,5 +100,25 @@ describe('interactive component lifecycle & a11y contracts', () => {
 		expect(buttons.length).toBeGreaterThanOrEqual(5)
 		for (const btn of buttons)
 			expect(btn).toContain('type="button"')
+
+		// Repo-wide invariant: zero untyped <button> tags across all Vue SFCs in app/
+		const untypedButtons: string[] = []
+		for (const file of walkVueFiles('app')) {
+			const src = readFileSync(file, 'utf8')
+			for (const match of src.matchAll(buttonTagRe)) {
+				if (!buttonTypeBindingRe.test(match[0]))
+					untypedButtons.push(`${file}: ${match[0].slice(0, 80)}`)
+			}
+		}
+		expect(untypedButtons).toEqual([])
+
+		// Dynamic ZButton defaults to type="button" when rendered as <button>
+		const buttonCompSrc = readFileSync('app/components/partial/Button.vue', 'utf8')
+		expect(buttonCompSrc).toContain(':type="to ? undefined : (type ?? \'button\')"')
+
+		// Copy.vue disposes plain-shiki highlight mount & guards unmount
+		const copyCompSrc = readFileSync('app/components/content/Copy.vue', 'utf8')
+		expect(copyCompSrc).toContain('shikiMount?.dispose()')
+		expect(copyCompSrc).toContain('onBeforeUnmount')
 	})
 })
