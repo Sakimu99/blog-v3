@@ -268,14 +268,14 @@ export async function handleProbeApi(request: Request, env: ProbeEnv): Promise<R
 	const heartbeatMatch = pathname.match(HEARTBEAT_PATH_PATTERN)
 	if (!heartbeatMatch)
 		return secureJson({ error: 'not_found' }, 404)
-	if (request.method !== 'POST')
-		return secureJson({ error: 'method_not_allowed' }, 405, { Allow: 'POST' })
-	if (request.headers.get('Content-Type')?.split(';', 1)[0].trim().toLowerCase() !== 'application/json')
-		return secureJson({ error: 'unsupported_media_type' }, 415)
 
 	const serverId = heartbeatMatch[1] as ProbeServerId
 	if (!serverIds.has(serverId))
 		return secureJson({ error: 'not_found' }, 404)
+	if (request.method !== 'POST')
+		return secureJson({ error: 'method_not_allowed' }, 405, { Allow: 'POST' })
+	if (request.headers.get('Content-Type')?.split(';', 1)[0].trim().toLowerCase() !== 'application/json')
+		return secureJson({ error: 'unsupported_media_type' }, 415)
 
 	const tokens = parseObject(env.PROBE_TOKENS_JSON)
 	const expectedToken = tokens[serverId]
