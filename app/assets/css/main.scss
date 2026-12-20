@@ -237,6 +237,13 @@ img {
 /* 打印样式：隐藏导航/侧栏/评论/悬浮操作，展开折叠代码块并恢复黑白高对比 */
 /* stylelint-disable declaration-no-important */
 @media print {
+	*,
+	*::before,
+	*::after {
+		transition: none !important;
+		animation: none !important;
+	}
+
 	.site-scene,
 	#blog-sidebar,
 	#blog-aside,

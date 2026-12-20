@@ -574,15 +574,20 @@ async function main() {
 
 			// /servers @media print check (refresh button & orbit ring hidden, reading-card white)
 			await page.emulateMedia({ media: 'print' })
-			const serversPrintOk = await page.evaluate(() => {
-				const refreshHidden = getComputedStyle(document.querySelector('.refresh-button')).display === 'none'
-				const ringHidden = getComputedStyle(document.querySelector('.status-orbit-ring')).display === 'none'
+			const serversPrint = await page.evaluate(() => {
+				const refreshDisplay = getComputedStyle(document.querySelector('.refresh-button')).display
+				const ringDisplay = getComputedStyle(document.querySelector('.status-orbit-ring')).display
 				const cardBg = getComputedStyle(document.querySelector('.status-hero.reading-card')).backgroundColor
-				return refreshHidden && ringHidden && cardBg === 'rgb(255, 255, 255)'
+				return {
+					ok: refreshDisplay === 'none' && ringDisplay === 'none' && cardBg === 'rgb(255, 255, 255)',
+					refreshDisplay,
+					ringDisplay,
+					cardBg,
+				}
 			})
 			await page.emulateMedia({ media: 'screen' })
-			if (!serversPrintOk)
-				failures.push('/servers @media print check failed')
+			if (!serversPrint.ok)
+				failures.push(`/servers @media print check failed: ${JSON.stringify(serversPrint)}`)
 
 			// Article TOC jump E2E (desktop #blog-aside link -> hash & heading target intact, zero errors)
 			await page.goto(`${origin}/2026/10004-weixin-hermes-bot`, { waitUntil: 'networkidle' })
@@ -632,17 +637,21 @@ async function main() {
 				failures.push(`ProsePre copy feedback failed: before=${copyBefore} after=${copyAfter}`)
 
 			await page.emulateMedia({ media: 'print' })
-			const printOk = await page.evaluate(() => {
+			const printCheck = await page.evaluate(() => {
 				const hidden = ['.site-scene', '#blog-sidebar', '#blog-aside', '#blog-panel', '.skip-link', '.blog-footer', '.z-comment', '.surround-post']
-				const allHidden = hidden.every((sel) => {
+				const visibleSelectors = hidden.filter((sel) => {
 					const el = document.querySelector(sel)
-					return !el || getComputedStyle(el).display === 'none'
+					return el && getComputedStyle(el).display !== 'none'
 				})
 				const bg = getComputedStyle(document.querySelector('#main-content')).backgroundColor
-				return allHidden && bg === 'rgb(255, 255, 255)'
+				return {
+					ok: visibleSelectors.length === 0 && bg === 'rgb(255, 255, 255)',
+					visibleSelectors,
+					bg,
+				}
 			})
-			if (!printOk)
-				failures.push('@media print check failed')
+			if (!printCheck.ok)
+				failures.push(`@media print check failed: ${JSON.stringify(printCheck)}`)
 
 			// Full SPA navigation -> 0 sqlite/sql_dump requests
 			await page.emulateMedia({ media: 'screen' })
