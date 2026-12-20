@@ -202,6 +202,12 @@ async function startStaticServer() {
 		const url = new URL(req.url || '/', 'http://127.0.0.1')
 		const filePath = resolveStaticFile(url.pathname)
 		if (!filePath) {
+			const fallback404 = join(publicDir, '404.html')
+			if (existsSync(fallback404)) {
+				res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8' })
+				res.end(readFileSync(fallback404))
+				return
+			}
 			res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' })
 			res.end('Not Found')
 			return
@@ -374,9 +380,13 @@ async function main() {
 			await context.close()
 		}
 
-		// 4. Lightbox, Tabs, /servers a11y, reduced-motion, @media print & full SPA nav
+		// 4. Lightbox, ProsePre collapse/copy, Tabs, /servers a11y, /404 recovery, reduced-motion, @media print & full SPA nav
 		{
-			const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' })
+			const context = await browser.newContext({
+				viewport: { width: 1440, height: 900 },
+				reducedMotion: 'reduce',
+				permissions: ['clipboard-read', 'clipboard-write'],
+			})
 			await attachOfflineRoutes(context, origin)
 			const page = await context.newPage()
 
@@ -428,8 +438,26 @@ async function main() {
 			if (serversA11y.barCount < 3 || !serversA11y.hasVal || !serversA11y.svgLabel.includes('个样本'))
 				failures.push(`/servers a11y check failed: ${JSON.stringify(serversA11y)}`)
 
-			// @media print check on post page
+			// @media print check on post page + ProsePre collapse & copy feedback
 			await page.goto(`${origin}/2026/10005-blog-giscus-comment`, { waitUntil: 'networkidle' })
+			const toggleBtn = page.locator('.z-codeblock button.toggle-btn').first()
+			const toggleType = await toggleBtn.getAttribute('type')
+			const expandedBefore = await toggleBtn.getAttribute('aria-expanded')
+			await toggleBtn.click()
+			const expandedAfter = await toggleBtn.getAttribute('aria-expanded')
+			await toggleBtn.click()
+			const expandedFinal = await toggleBtn.getAttribute('aria-expanded')
+			if (toggleType !== 'button' || expandedBefore !== 'false' || expandedAfter !== 'true' || expandedFinal !== 'false')
+				failures.push(`ProsePre collapse toggle failed: type=${toggleType} before=${expandedBefore} after=${expandedAfter} final=${expandedFinal}`)
+
+			const copyBtn = page.locator('.z-codeblock .operations button[aria-live="polite"]').first()
+			const copyBefore = (await copyBtn.textContent())?.trim()
+			await copyBtn.click()
+			await page.waitForTimeout(100)
+			const copyAfter = (await copyBtn.textContent())?.trim()
+			if (copyBefore !== '复制' || copyAfter !== '已复制')
+				failures.push(`ProsePre copy feedback failed: before=${copyBefore} after=${copyAfter}`)
+
 			await page.emulateMedia({ media: 'print' })
 			const printOk = await page.evaluate(() => {
 				const hidden = ['.site-scene', '#blog-sidebar', '#blog-aside', '#blog-panel', '.skip-link', '.blog-footer', '.z-comment', '.surround-post']
@@ -465,6 +493,46 @@ async function main() {
 			if (spaWasmHits > 0)
 				failures.push(`Full SPA navigation unexpectedly fetched sqlite/sql_dump (${spaWasmHits})`)
 
+			// 404 catch-all recovery check (direct 404.html -> 返回主页 & 浏览归档)
+			const notFoundRes = await page.goto(`${origin}/nonexistent-route-r15`, { waitUntil: 'networkidle' })
+			await page.waitForTimeout(150)
+			const notFoundHomeCount = await page.getByRole('button', { name: '返回主页' }).or(page.getByRole('link', { name: '返回主页' })).count()
+			const notFoundArchiveCount = await page.getByRole('button', { name: '浏览归档' }).or(page.getByRole('link', { name: '浏览归档' })).count()
+			if (notFoundRes?.status() !== 404 || notFoundHomeCount < 1 || notFoundArchiveCount < 1) {
+				failures.push(`404 recovery check failed: status=${notFoundRes?.status()} home=${notFoundHomeCount} archive=${notFoundArchiveCount}`)
+			}
+			else {
+				await page.getByRole('button', { name: '返回主页' }).or(page.getByRole('link', { name: '返回主页' })).first().click()
+				await page.waitForURL(`${origin}/`, { timeout: 8000 })
+			}
+
+			await context.close()
+		}
+
+		// 5. Widescreen BlogAside drawer focus & Escape restoration (1024x800)
+		{
+			const context = await browser.newContext({ viewport: { width: 1024, height: 800 }, reducedMotion: 'reduce' })
+			await attachOfflineRoutes(context, origin)
+			const page = await context.newPage()
+			await page.goto(`${origin}/2026/10004-weixin-hermes-bot`, { waitUntil: 'networkidle' })
+			const asideBtn = page.locator('#blog-panel button.toggle-aside')
+			const controls = await asideBtn.getAttribute('aria-controls')
+			await asideBtn.focus()
+			await asideBtn.click()
+			await page.waitForTimeout(150)
+			const openState = await page.evaluate(() => ({
+				show: document.querySelector('#blog-aside')?.classList.contains('show'),
+				focused: document.activeElement?.id === 'blog-aside' || document.querySelector('#blog-aside')?.contains(document.activeElement),
+				expanded: document.querySelector('#blog-panel button.toggle-aside')?.getAttribute('aria-expanded'),
+			}))
+			await page.keyboard.press('Escape')
+			await page.waitForTimeout(150)
+			const closeState = await page.evaluate(() => ({
+				show: document.querySelector('#blog-aside')?.classList.contains('show'),
+				restored: document.activeElement?.classList.contains('toggle-aside'),
+			}))
+			if (controls !== 'blog-aside' || !openState.show || !openState.focused || openState.expanded !== 'true' || closeState.show || !closeState.restored)
+				failures.push(`Widescreen BlogAside drawer failed: controls=${controls} open=${JSON.stringify(openState)} close=${JSON.stringify(closeState)}`)
 			await context.close()
 		}
 	}
