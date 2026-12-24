@@ -4,6 +4,7 @@ import type { ReadingHistoryEntry } from './reading-history'
 import type { ReadingNoteEntry } from './reading-notes'
 import { sanitizeBookmarksList } from './bookmarks'
 import { normalizeReaderFontSize, normalizeReaderLineHeight } from './reader-prefs'
+import { normalizeMonthlyReadingGoal } from './reading-goal'
 import { sanitizeReadingHistoryList } from './reading-history'
 import { sanitizeReadingNotesList } from './reading-notes'
 
@@ -15,6 +16,7 @@ export interface ReaderBackupPayload {
 	exportedAt: number
 	fontSize: ReaderFontSize
 	lineHeight: ReaderLineHeight
+	monthlyGoal?: number
 	bookmarks: BookmarkEntry[]
 	history: ReadingHistoryEntry[]
 	notes: ReadingNoteEntry[]
@@ -23,6 +25,7 @@ export interface ReaderBackupPayload {
 export interface ReaderBackupInput {
 	fontSize?: unknown
 	lineHeight?: unknown
+	monthlyGoal?: unknown
 	bookmarks?: unknown
 	history?: unknown
 	notes?: unknown
@@ -60,6 +63,7 @@ export function serializeReaderBackup(input: ReaderBackupInput = {}): string {
 		exportedAt: normalizeTimestamp(input.exportedAt, Date.now()),
 		fontSize: normalizeReaderFontSize(input.fontSize),
 		lineHeight: normalizeReaderLineHeight(input.lineHeight),
+		...(input.monthlyGoal !== undefined ? { monthlyGoal: normalizeMonthlyReadingGoal(input.monthlyGoal) } : {}),
 		bookmarks: sanitizeBookmarksList(input.bookmarks ?? []),
 		history: sanitizeReadingHistoryList(input.history ?? []),
 		notes: sanitizeReadingNotesList(input.notes ?? []),
@@ -98,6 +102,7 @@ export function parseReaderBackup(rawJson: unknown): ReaderBackupParseResult {
 		exportedAt?: unknown
 		fontSize?: unknown
 		lineHeight?: unknown
+		monthlyGoal?: unknown
 		bookmarks?: unknown
 		history?: unknown
 		notes?: unknown
@@ -129,6 +134,7 @@ export function parseReaderBackup(rawJson: unknown): ReaderBackupParseResult {
 			exportedAt: normalizeTimestamp(record.exportedAt, 0),
 			fontSize: normalizeReaderFontSize(record.fontSize),
 			lineHeight: normalizeReaderLineHeight(record.lineHeight),
+			...(record.monthlyGoal !== undefined ? { monthlyGoal: normalizeMonthlyReadingGoal(record.monthlyGoal) } : {}),
 			bookmarks,
 			history,
 			notes,

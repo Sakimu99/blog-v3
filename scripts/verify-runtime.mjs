@@ -702,11 +702,22 @@ async function main() {
 			if (!emptyVisible || restoredItems !== initialArchiveItems || new URL(page.url()).searchParams.has('q'))
 				failures.push(`/archive empty/reset failed: empty=${emptyVisible} restored=${restoredItems}/${initialArchiveItems} url=${page.url()}`)
 			await page.locator('[aria-label="按标签筛选"] button.archive-pill', { hasText: '#Nuxt' }).click()
-			await page.waitForFunction(initial => document.querySelectorAll('.archive-list .article-item').length < initial, initialArchiveItems, { timeout: 3000 })
+			await page.waitForFunction(() => document.querySelectorAll('.archive-list .article-item').length === 2, undefined, { timeout: 3000 })
 			const nuxtTagItems = await page.locator('.archive-list .article-item').count()
 			const nuxtTagQuery = new URL(page.url()).searchParams.get('tag')
-			if (nuxtTagItems < 1 || nuxtTagItems >= initialArchiveItems || nuxtTagQuery !== 'Nuxt')
+			if (nuxtTagItems !== 2 || nuxtTagQuery !== 'Nuxt')
 				failures.push(`/archive tag pill filter failed: matched=${nuxtTagItems} tag=${nuxtTagQuery}`)
+
+			// Multi-tag AND intersection (?tag=Nuxt,Giscus) + removable active chip sync
+			await page.locator('[aria-label="按标签筛选"] button[data-archive-tag="Giscus"]').click()
+			await page.waitForFunction(() => new URL(window.location.href).searchParams.get('tag') === 'Nuxt,Giscus' && document.querySelectorAll('.archive-list .article-item').length === 1, undefined, { timeout: 3000 })
+			const multiTagItems = await page.locator('.archive-list .article-item').count()
+			const activeChipCount = await page.locator('[data-active-tag-chip]').count()
+			await page.click('[data-active-tag-chip="Giscus"]')
+			await page.waitForFunction(() => new URL(window.location.href).searchParams.get('tag') === 'Nuxt' && document.querySelectorAll('.archive-list .article-item').length === 2, undefined, { timeout: 3000 })
+			const afterChipRemoveItems = await page.locator('.archive-list .article-item').count()
+			if (multiTagItems !== 1 || activeChipCount !== 2 || afterChipRemoveItems !== nuxtTagItems)
+				failures.push(`/archive multi-tag intersection failed: multi=${multiTagItems} chips=${activeChipCount} restored=${afterChipRemoveItems}/${nuxtTagItems}`)
 
 			// Collapsible Archive Insights panel + Top-5 tag filter sync (0 SQLite WASM, zero chart libs)
 			await page.click('.archive-reset-btn')
@@ -720,6 +731,27 @@ async function main() {
 				const cells = Array.from(document.querySelectorAll('[data-insights-heatmap] [data-heatmap-cell]'))
 				return cells.length === 28 && cells.every(el => Boolean(el.getAttribute('title')) && Boolean(el.getAttribute('aria-label')))
 			})
+			const goalBefore = (await page.locator('[data-goal-target]').textContent())?.trim() || ''
+			await page.click('[data-goal-inc]')
+			const goalAfterInc = (await page.locator('[data-goal-target]').textContent())?.trim() || ''
+			const goalSaved = await page.evaluate(() => localStorage.getItem('sakimu.reader.goal.v1') || '')
+			await page.click('[data-goal-dec]')
+			const goalRestored = (await page.locator('[data-goal-target]').textContent())?.trim() || ''
+			await page.emulateMedia({ media: 'print' })
+			const goalControlsPrintDisplay = await page.evaluate(() => {
+				const el = document.querySelector('.archive-goal-controls')
+				return el ? getComputedStyle(el).display : 'missing'
+			})
+			await page.emulateMedia({ media: 'screen' })
+			if (
+				goalBefore !== '4 篇/月'
+				|| goalAfterInc !== '5 篇/月'
+				|| !goalSaved.includes('"targetCount":5')
+				|| goalRestored !== '4 篇/月'
+				|| goalControlsPrintDisplay !== 'none'
+			) {
+				failures.push(`/archive monthly reading goal failed: before="${goalBefore}" after="${goalAfterInc}" saved="${goalSaved}" restored="${goalRestored}" print="${goalControlsPrintDisplay}"`)
+			}
 			const firstInsightsTag = await page.locator('[data-insights-tag]').first().getAttribute('data-insights-tag')
 			if (insightsYearRows < 1 || insightsTagBtns < 1 || !firstInsightsTag || heatmapCellsInit !== 28 || !heatmapA11yOk) {
 				failures.push(`/archive insights panel incomplete: years=${insightsYearRows} tags=${insightsTagBtns} heatmapCells=${heatmapCellsInit} heatmapA11y=${heatmapA11yOk}`)

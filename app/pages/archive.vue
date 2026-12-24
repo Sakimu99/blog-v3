@@ -32,6 +32,15 @@ import {
 	writeReaderLineHeight,
 } from '~~/shared/utils/reader-prefs'
 import {
+	computeMonthlyReadingGoalProgress,
+	DEFAULT_MONTHLY_READING_GOAL,
+	MAX_MONTHLY_READING_GOAL,
+	MIN_MONTHLY_READING_GOAL,
+	normalizeMonthlyReadingGoal,
+	tryReadMonthlyReadingGoal,
+	writeMonthlyReadingGoal,
+} from '~~/shared/utils/reading-goal'
+import {
 	formatReadingProgressLabel,
 	tryReadReadingHistory,
 	writeReadingHistory,
@@ -42,6 +51,14 @@ import {
 	writeReadingNotes,
 } from '~~/shared/utils/reading-notes'
 import { computeArchiveInsights } from '~/utils/archiveInsights'
+import {
+	filterArticlesByTagsIntersection,
+	hasArchiveTagSelected,
+	MAX_ARCHIVE_SELECTED_TAGS,
+	parseArchiveTagList,
+	serializeArchiveTagList,
+	toggleArchiveTagSelection,
+} from '~/utils/archiveTags'
 import {
 	ARCHIVE_DURATION_OPTIONS,
 	ARCHIVE_READING_STATE_OPTIONS,
@@ -90,7 +107,8 @@ const { category, categories } = useCategory(listSorted)
 const initialParams = parseArchiveQueryParams(route.query)
 if (initialParams.category)
 	category.value = initialParams.category
-const selectedTag = ref<string | undefined>(initialParams.tag)
+const selectedTags = ref<string[]>(parseArchiveTagList(route.query.tag))
+const tagLimitNotice = ref('')
 const selectedYear = ref<string | undefined>(normalizeArchiveYearParam(route.query.year))
 const searchQuery = ref<string>(initialParams.query)
 const bookmarks = useState<BookmarkEntry[]>('reader-bookmarks', () => [])
@@ -103,6 +121,8 @@ const lineHeight = useState<ReaderLineHeight>('reader-line-height', () => 'norma
 const lineHeightSessionFallback = useState<boolean>('reader-line-height-session-fallback', () => false)
 const readingNotes = useState<ReadingNoteEntry[]>('reader-notes', () => [])
 const notesSessionFallback = useState<boolean>('reader-notes-session-fallback', () => false)
+const monthlyGoal = useState<number>('reader-monthly-goal', () => DEFAULT_MONTHLY_READING_GOAL)
+const goalSessionFallback = useState<boolean>('reader-monthly-goal-session-fallback', () => false)
 const historyStatus = ref('')
 const readingState = ref<ArchiveReadingState>('all')
 const durationFilter = ref<ArchiveDurationFilter>('all')
@@ -194,10 +214,10 @@ const yearFacets = computed(() => extractArchiveYearFacets(listSorted.value))
 const listFiltered = computed(() => {
 	const base = filterArchiveArticles(listSorted.value, {
 		category: category.value,
-		tag: selectedTag.value,
 		query: searchQuery.value,
 	})
-	const byYear = filterArticlesByYear(base, selectedYear.value)
+	const byTags = filterArticlesByTagsIntersection(base, selectedTags.value)
+	const byYear = filterArticlesByYear(byTags, selectedYear.value)
 	return filterArchiveByReadingState(byYear, {
 		readingState: readingState.value,
 		duration: durationFilter.value,
@@ -217,6 +237,12 @@ const readingStreak = computed(() => computeReadingStreakHeatmap(historyEntries.
 	nowMs: heatmapNowMs.value,
 }))
 
+const monthlyGoalProgress = computed(() => computeMonthlyReadingGoalProgress(
+	historyEntries.value,
+	monthlyGoal.value,
+	{ nowMs: heatmapNowMs.value },
+))
+
 const nextReadingQueue = computed(() => buildNextReadingQueue(listSorted.value, {
 	bookmarks: bookmarks.value,
 	readingHistory: historyEntries.value,
@@ -227,7 +253,7 @@ const nextReadingQueue = computed(() => buildNextReadingQueue(listSorted.value, 
 const hasActiveFilters = computed(() =>
 	Boolean(
 		category.value
-		|| selectedTag.value
+		|| selectedTags.value.length > 0
 		|| selectedYear.value
 		|| searchQuery.value.trim()
 		|| readingState.value !== 'all'
@@ -247,8 +273,28 @@ function toggleCategory(name?: string) {
 	category.value = category.value === name ? undefined : name
 }
 
+function isTagSelected(name: string): boolean {
+	return hasArchiveTagSelected(selectedTags.value, name)
+}
+
 function toggleTag(name?: string) {
-	selectedTag.value = selectedTag.value === name ? undefined : name
+	if (!name) {
+		selectedTags.value = []
+		tagLimitNotice.value = ''
+		return
+	}
+	const result = toggleArchiveTagSelection(selectedTags.value, name, MAX_ARCHIVE_SELECTED_TAGS)
+	selectedTags.value = result.tags
+	tagLimitNotice.value = result.limitReached
+		? `最多同时组合 ${MAX_ARCHIVE_SELECTED_TAGS} 个标签交集筛选，请先移除一个已选标签`
+		: ''
+}
+
+function adjustMonthlyGoal(delta: number) {
+	const nextTarget = normalizeMonthlyReadingGoal(monthlyGoal.value + delta)
+	monthlyGoal.value = nextTarget
+	const persisted = writeMonthlyReadingGoal(nextTarget, getSafeLocalStorage())
+	goalSessionFallback.value = !persisted
 }
 
 function toggleYear(year?: string) {
@@ -257,7 +303,8 @@ function toggleYear(year?: string) {
 
 function resetFilters() {
 	category.value = undefined
-	selectedTag.value = undefined
+	selectedTags.value = []
+	tagLimitNotice.value = ''
 	selectedYear.value = undefined
 	searchQuery.value = ''
 	readingState.value = 'all'
@@ -288,8 +335,8 @@ function buildCurrentReadingList() {
 	}
 	if (category.value)
 		parts.push(`分类:${category.value}`)
-	if (selectedTag.value)
-		parts.push(`标签:#${selectedTag.value}`)
+	if (selectedTags.value.length > 0)
+		parts.push(`标签:${selectedTags.value.map(t => `#${t}`).join(' + ')}`)
 	if (selectedYear.value)
 		parts.push(`年份:${selectedYear.value}`)
 	if (searchQuery.value.trim())
@@ -481,6 +528,7 @@ async function handleExportBackup() {
 	const json = serializeReaderBackup({
 		fontSize: fontSize.value,
 		lineHeight: lineHeight.value,
+		monthlyGoal: monthlyGoal.value,
 		bookmarks: bookmarks.value,
 		history: historyEntries.value,
 		notes: readingNotes.value,
@@ -528,6 +576,12 @@ function handleApplyBackup() {
 	const notesOk = writeReadingNotes(parsed.data.notes, storage)
 	const fontOk = writeReaderFontSize(parsed.data.fontSize, storage)
 	const lhOk = writeReaderLineHeight(parsed.data.lineHeight, storage)
+	let goalOk = true
+	if (parsed.data.monthlyGoal !== undefined) {
+		monthlyGoal.value = parsed.data.monthlyGoal
+		goalOk = writeMonthlyReadingGoal(parsed.data.monthlyGoal, storage)
+		goalSessionFallback.value = !goalOk
+	}
 	bookmarksSessionFallback.value = !bmOk
 	historySessionFallback.value = !histOk
 	notesSessionFallback.value = !notesOk
@@ -536,7 +590,7 @@ function handleApplyBackup() {
 
 	const fontLabel = READER_FONT_SIZE_OPTIONS.find(opt => opt.id === parsed.data.fontSize)?.label ?? '标准'
 	const lhLabel = READER_LINE_HEIGHT_OPTIONS.find(opt => opt.id === parsed.data.lineHeight)?.label ?? '标准'
-	const persistedAll = bmOk && histOk && notesOk && fontOk && lhOk
+	const persistedAll = bmOk && histOk && notesOk && fontOk && lhOk && goalOk
 	showImportPanel.value = false
 	importDraft.value = ''
 	setBackupStatus(
@@ -584,6 +638,13 @@ onMounted(() => {
 		else
 			notesSessionFallback.value = true
 	}
+	if (!goalSessionFallback.value) {
+		const goalResult = tryReadMonthlyReadingGoal(storage)
+		if (goalResult.ok)
+			monthlyGoal.value = goalResult.targetCount
+		else
+			goalSessionFallback.value = true
+	}
 	if (typeof document !== 'undefined') {
 		document.documentElement.style.setProperty('--article-font-size', getReaderFontSizeCssValue(fontSize.value))
 		document.documentElement.style.setProperty('--article-line-height', getReaderLineHeightCssValue(lineHeight.value))
@@ -614,17 +675,24 @@ onBeforeUnmount(() => {
 })
 
 watch(
-	[category, selectedTag, selectedYear, searchQuery],
-	([nextCategory, nextTag, nextYear, nextQuery]) => {
+	[category, selectedTags, selectedYear, searchQuery],
+	([nextCategory, nextTags, nextYear, nextQuery]) => {
 		if (!import.meta.client)
 			return
+		const serializedTags = serializeArchiveTagList(nextTags, MAX_ARCHIVE_SELECTED_TAGS)
 		const desired = buildArchiveQueryParams({
 			category: nextCategory,
-			tag: nextTag,
+			tag: serializedTags,
 			query: nextQuery,
 		})
 		const desiredYear = normalizeArchiveYearParam(nextYear)
-		const current = buildArchiveQueryParams(parseArchiveQueryParams(route.query))
+		const currentParsed = parseArchiveQueryParams(route.query)
+		const currentTags = serializeArchiveTagList(parseArchiveTagList(route.query.tag, MAX_ARCHIVE_SELECTED_TAGS), MAX_ARCHIVE_SELECTED_TAGS)
+		const current = buildArchiveQueryParams({
+			category: currentParsed.category,
+			tag: currentTags,
+			query: currentParsed.query,
+		})
 		const currentYear = normalizeArchiveYearParam(route.query.year)
 		if (
 			desired.category === current.category
@@ -644,17 +712,19 @@ watch(
 			mergedQuery.year = desiredYear
 		router.replace({ query: mergedQuery })
 	},
+	{ deep: true },
 )
 
 watch(
 	() => route.query,
 	(rawQuery) => {
 		const parsed = parseArchiveQueryParams(rawQuery)
+		const parsedTags = parseArchiveTagList(rawQuery.tag, MAX_ARCHIVE_SELECTED_TAGS)
 		const parsedYear = normalizeArchiveYearParam(rawQuery.year)
 		if (category.value !== parsed.category)
 			category.value = parsed.category
-		if (selectedTag.value !== parsed.tag)
-			selectedTag.value = parsed.tag
+		if (serializeArchiveTagList(selectedTags.value) !== serializeArchiveTagList(parsedTags))
+			selectedTags.value = parsedTags
 		if (selectedYear.value !== parsedYear)
 			selectedYear.value = parsedYear
 		if (searchQuery.value !== parsed.query)
@@ -951,7 +1021,7 @@ function getArticleYear(article: ArticleProps) {
 				placeholder="{ &quot;format&quot;: &quot;blog-reader-backup-1&quot;, ... }"
 			/>
 			<div v-if="importPreview?.ok" class="archive-backup-preview" data-backup-preview>
-				将恢复：收藏 {{ importPreview.data.bookmarks.length }} 篇 · 阅读历史 {{ importPreview.data.history.length }} 条 · 笔记 {{ importPreview.data.notes.length }} 篇 · 字号「{{ previewFontLabel }}」· 行距「{{ previewLineHeightLabel }}」
+				将恢复：收藏 {{ importPreview.data.bookmarks.length }} 篇 · 阅读历史 {{ importPreview.data.history.length }} 条 · 笔记 {{ importPreview.data.notes.length }} 篇 · 字号「{{ previewFontLabel }}」· 行距「{{ previewLineHeightLabel }}」<span v-if="importPreview.data.monthlyGoal !== undefined"> · 月目标 {{ importPreview.data.monthlyGoal }} 篇</span>
 				<span v-if="importPreview.droppedBookmarks > 0 || importPreview.droppedHistory > 0 || importPreview.droppedNotes > 0">
 					（已自动过滤 {{ importPreview.droppedBookmarks + importPreview.droppedHistory + importPreview.droppedNotes }} 条无效或超限记录）
 				</span>
@@ -1127,8 +1197,9 @@ function getArticleYear(article: ArticleProps) {
 				<button
 					type="button"
 					class="archive-pill"
-					:class="{ active: !selectedTag }"
-					:aria-pressed="!selectedTag"
+					:class="{ active: selectedTags.length === 0 }"
+					data-archive-tag-all
+					:aria-pressed="selectedTags.length === 0"
 					@click="toggleTag(undefined)"
 				>
 					全部标签
@@ -1138,14 +1209,43 @@ function getArticleYear(article: ArticleProps) {
 					:key="item.name"
 					type="button"
 					class="archive-pill"
-					:class="{ active: selectedTag === item.name }"
-					:aria-pressed="selectedTag === item.name"
+					:class="{ active: isTagSelected(item.name) }"
+					:data-archive-tag="item.name"
+					:aria-pressed="isTagSelected(item.name)"
 					@click="toggleTag(item.name)"
 				>
 					<span>#{{ item.name }}</span>
 					<span class="archive-pill-count">{{ item.count }}</span>
 				</button>
 			</div>
+		</div>
+		<div v-if="selectedTags.length > 0 || tagLimitNotice" class="archive-active-tags-row">
+			<div v-if="selectedTags.length > 0" class="archive-active-tags-list" role="group" aria-label="已选交集标签">
+				<span class="archive-filter-label">交集已选 ({{ selectedTags.length }}/{{ MAX_ARCHIVE_SELECTED_TAGS }})</span>
+				<button
+					v-for="tagName in selectedTags"
+					:key="tagName"
+					type="button"
+					class="archive-pill active"
+					:data-active-tag-chip="tagName"
+					:aria-label="`移除标签 ${tagName}`"
+					@click="toggleTag(tagName)"
+				>
+					<span>#{{ tagName }}</span>
+					<span aria-hidden="true">×</span>
+				</button>
+				<button
+					type="button"
+					class="archive-history-clear"
+					data-clear-selected-tags
+					@click="toggleTag(undefined)"
+				>
+					清空标签
+				</button>
+			</div>
+			<p v-if="tagLimitNotice" class="archive-backup-status" role="status" aria-live="polite" data-tag-limit-notice>
+				{{ tagLimitNotice }}
+			</p>
 		</div>
 	</section>
 
@@ -1262,6 +1362,64 @@ function getArticleYear(article: ArticleProps) {
 			/>
 		</div>
 
+		<div class="archive-goal-card" data-insights-goal>
+			<div class="archive-streak-head">
+				<h3 class="archive-insights-subhead">
+					{{ monthlyGoalProgress.monthKey }} 月度完读目标
+				</h3>
+				<div class="archive-streak-metrics">
+					<span class="archive-streak-chip" data-goal-progress-text>
+						已完读 {{ monthlyGoalProgress.finishedCount }} / {{ monthlyGoalProgress.targetCount }} 篇（{{ monthlyGoalProgress.completionPct }}%）
+					</span>
+					<span class="archive-streak-chip" data-goal-remaining-text>
+						剩余 {{ monthlyGoalProgress.remainingCount }} 篇
+					</span>
+					<span
+						class="archive-streak-chip archive-goal-pace"
+						:data-goal-pace-status="monthlyGoalProgress.paceStatus"
+					>
+						{{ monthlyGoalProgress.paceLabel }}
+					</span>
+					<span class="archive-goal-controls" role="group" aria-label="调整月度阅读目标">
+						<button
+							type="button"
+							class="archive-goal-step-btn"
+							data-goal-dec
+							aria-label="减少月度阅读目标"
+							:disabled="monthlyGoal <= MIN_MONTHLY_READING_GOAL"
+							@click="adjustMonthlyGoal(-1)"
+						>
+							−
+						</button>
+						<span class="archive-goal-target-val" data-goal-target>{{ monthlyGoal }} 篇/月</span>
+						<button
+							type="button"
+							class="archive-goal-step-btn"
+							data-goal-inc
+							aria-label="增加月度阅读目标"
+							:disabled="monthlyGoal >= MAX_MONTHLY_READING_GOAL"
+							@click="adjustMonthlyGoal(1)"
+						>
+							+
+						</button>
+					</span>
+				</div>
+			</div>
+			<div
+				class="archive-insights-progress"
+				role="progressbar"
+				aria-label="当月阅读目标完成进度"
+				:aria-valuenow="monthlyGoalProgress.completionPct"
+				aria-valuemin="0"
+				aria-valuemax="100"
+			>
+				<div
+					class="archive-insights-progress-fill"
+					:style="{ width: `${monthlyGoalProgress.completionPct}%` }"
+				/>
+			</div>
+		</div>
+
 		<div class="archive-streak-card" data-insights-heatmap>
 			<div class="archive-streak-head">
 				<h3 class="archive-insights-subhead">
@@ -1338,9 +1496,9 @@ function getArticleYear(article: ArticleProps) {
 						:key="item.tag"
 						type="button"
 						class="archive-insights-tag-btn"
-						:class="{ active: selectedTag === item.tag }"
+						:class="{ active: isTagSelected(item.tag) }"
 						:data-insights-tag="item.tag"
-						:aria-pressed="selectedTag === item.tag"
+						:aria-pressed="isTagSelected(item.tag)"
 						@click="toggleTag(item.tag)"
 					>
 						<span class="archive-insights-tag-name">#{{ item.tag }}</span>
@@ -1904,7 +2062,8 @@ function getArticleYear(article: ArticleProps) {
 	transition: width 0.2s ease;
 }
 
-.archive-streak-card {
+.archive-streak-card,
+.archive-goal-card {
 	display: flex;
 	flex-direction: column;
 	gap: 0.5rem;
@@ -1913,6 +2072,67 @@ function getArticleYear(article: ArticleProps) {
 	border: 1px solid var(--c-border);
 	border-radius: 0.65rem;
 	background-color: var(--c-bg-1);
+}
+
+.archive-active-tags-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.45rem 0.65rem;
+	min-width: 0;
+}
+
+.archive-active-tags-list {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.4rem;
+	min-width: 0;
+}
+
+.archive-goal-pace {
+	font-weight: 600;
+	color: var(--c-primary);
+}
+
+.archive-goal-controls {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.3rem;
+}
+
+.archive-goal-step-btn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 1.45rem;
+	height: 1.45rem;
+	border: 1px solid var(--c-border);
+	border-radius: 999px;
+	background-color: var(--c-bg-soft);
+	font-size: 0.82rem;
+	font-weight: 700;
+	line-height: 1;
+	color: var(--c-text-1);
+	cursor: pointer;
+	transition: border-color 0.2s, color 0.2s;
+
+	&:hover:not(:disabled) {
+		border-color: var(--c-primary);
+		color: var(--c-primary);
+	}
+
+	&:disabled {
+		opacity: 0.4;
+		cursor: not-allowed;
+	}
+}
+
+.archive-goal-target-val {
+	font-size: 0.74rem;
+	font-variant-numeric: tabular-nums;
+	font-weight: 600;
+	color: var(--c-text-1);
 }
 
 .archive-streak-head {
@@ -2152,7 +2372,8 @@ function getArticleYear(article: ArticleProps) {
 		box-shadow: none;
 	}
 
-	.archive-streak-card {
+	.archive-streak-card,
+	.archive-goal-card {
 		break-inside: avoid;
 		border-color: #CCC;
 		background: #FFF;
@@ -2164,6 +2385,7 @@ function getArticleYear(article: ArticleProps) {
 		-webkit-print-color-adjust: exact;
 	}
 
+	.archive-goal-controls,
 	.archive-insights-close {
 		display: none;
 	}
