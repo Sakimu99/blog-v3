@@ -564,7 +564,7 @@ async function main() {
 			await page.keyboard.press('Control+k')
 			await page.waitForSelector('[role="dialog"][aria-modal="true"][aria-label="快捷命令面板"]', { timeout: 5000 })
 			await page.keyboard.press('Escape')
-			await page.waitForTimeout(200)
+			await page.locator('[role="dialog"][aria-label="快捷命令面板"]').waitFor({ state: 'detached', timeout: 3000 }).catch(() => {})
 			const cmdOpenAfterEsc = await page.locator('[role="dialog"][aria-label="快捷命令面板"]').count()
 			if (cmdOpenAfterEsc !== 0)
 				failures.push('CommandPalette did not close on Escape')
@@ -757,13 +757,42 @@ async function main() {
 			if (!durationText.includes('分钟'))
 				failures.push(`PostHeader reading-duration badge missing: "${durationText}"`)
 
-			// Reader font-size preference bar + Markdown citation copy E2E
+			// Reader font-size, line-height & focus-mode preference bar + Markdown citation copy E2E
 			await page.click('.article-actions button[data-reader-font="large"]')
 			const largePressed = await page.locator('.article-actions button[data-reader-font="large"]').getAttribute('aria-pressed')
 			const fontCssVar = await page.evaluate(() => document.documentElement.style.getPropertyValue('--article-font-size').trim())
 			const savedFontPref = await page.evaluate(() => localStorage.getItem('sakimu.reader.fontSize'))
 			if (largePressed !== 'true' || fontCssVar !== '1.1rem' || savedFontPref !== 'large')
 				failures.push(`ArticleActions font-size toggle failed: pressed=${largePressed} var=${fontCssVar} saved=${savedFontPref}`)
+
+			await page.click('.article-actions button[data-reader-line-height="relaxed"]')
+			const relaxedPressed = await page.locator('.article-actions button[data-reader-line-height="relaxed"]').getAttribute('aria-pressed')
+			const lineHeightCssVar = await page.evaluate(() => document.documentElement.style.getPropertyValue('--article-line-height').trim())
+			const savedLineHeightPref = await page.evaluate(() => localStorage.getItem('sakimu.reader.lineHeight'))
+			if (relaxedPressed !== 'true' || lineHeightCssVar !== '2.05' || savedLineHeightPref !== 'relaxed')
+				failures.push(`ArticleActions line-height toggle failed: pressed=${relaxedPressed} var=${lineHeightCssVar} saved=${savedLineHeightPref}`)
+
+			await page.click('.article-actions button[data-action-focus]')
+			const focusOnState = await page.evaluate(() => ({
+				pressed: document.querySelector('.article-actions button[data-action-focus]')?.getAttribute('aria-pressed'),
+				attr: document.documentElement.getAttribute('data-reader-focus'),
+				saved: localStorage.getItem('sakimu.reader.focusMode'),
+				sidebarDisplay: getComputedStyle(document.querySelector('#blog-sidebar')).display,
+				asideDisplay: getComputedStyle(document.querySelector('#blog-aside')).display,
+				ovfX: Math.max(0, document.documentElement.scrollWidth - window.innerWidth),
+			}))
+			if (focusOnState.pressed !== 'true' || focusOnState.attr !== 'true' || focusOnState.saved !== 'true' || focusOnState.sidebarDisplay !== 'none' || focusOnState.asideDisplay !== 'none' || focusOnState.ovfX > 0)
+				failures.push(`ArticleActions focus mode enable failed: ${JSON.stringify(focusOnState)}`)
+
+			await page.click('.article-actions button[data-action-focus]')
+			const focusOffState = await page.evaluate(() => ({
+				pressed: document.querySelector('.article-actions button[data-action-focus]')?.getAttribute('aria-pressed'),
+				attr: document.documentElement.getAttribute('data-reader-focus'),
+				saved: localStorage.getItem('sakimu.reader.focusMode'),
+				sidebarDisplay: getComputedStyle(document.querySelector('#blog-sidebar')).display,
+			}))
+			if (focusOffState.pressed !== 'false' || focusOffState.attr !== null || focusOffState.saved !== 'false' || focusOffState.sidebarDisplay === 'none')
+				failures.push(`ArticleActions focus mode disable failed: ${JSON.stringify(focusOffState)}`)
 
 			await page.click('.article-actions button[data-action-copy-md]')
 			await page.waitForTimeout(100)
@@ -821,7 +850,7 @@ async function main() {
 			await page.waitForTimeout(100)
 			const exportedBackupJson = await page.evaluate(() => navigator.clipboard.readText())
 			const backupExportStatus = (await page.locator('[data-backup-status]').textContent())?.trim() || ''
-			if (!exportedBackupJson.includes('"blog-reader-backup-1"') || !exportedBackupJson.includes('"large"') || !backupExportStatus.includes('已复制阅读数据备份'))
+			if (!exportedBackupJson.includes('"blog-reader-backup-1"') || !exportedBackupJson.includes('"large"') || !exportedBackupJson.includes('"relaxed"') || !backupExportStatus.includes('已复制阅读数据备份'))
 				failures.push(`/archive backup export failed: status="${backupExportStatus}" json=${exportedBackupJson.slice(0, 120)}`)
 
 			await page.click('[data-archive-history-clear]')
@@ -834,7 +863,9 @@ async function main() {
 				localStorage.removeItem('sakimu.reader.bookmarks')
 				localStorage.removeItem('sakimu.reader.history')
 				localStorage.setItem('sakimu.reader.fontSize', 'normal')
+				localStorage.setItem('sakimu.reader.lineHeight', 'normal')
 				document.documentElement.style.setProperty('--article-font-size', '1rem')
+				document.documentElement.style.setProperty('--article-line-height', '1.8')
 			})
 			await page.click('[data-backup-toggle]')
 			await page.locator('[data-backup-panel]').waitFor({ state: 'visible', timeout: 5000 })
@@ -845,15 +876,17 @@ async function main() {
 			const exportedObj = JSON.parse(exportedBackupJson)
 			const expectedHistCount = Array.isArray(exportedObj.history) ? exportedObj.history.length : 0
 			const previewTxt = (await page.locator('[data-backup-preview]').textContent())?.trim() || ''
-			if (expectedHistCount < 1 || !previewTxt.includes('收藏 1 篇') || !previewTxt.includes(`阅读历史 ${expectedHistCount} 条`) || !previewTxt.includes('偏大'))
+			if (expectedHistCount < 1 || !previewTxt.includes('收藏 1 篇') || !previewTxt.includes(`阅读历史 ${expectedHistCount} 条`) || !previewTxt.includes('偏大') || !previewTxt.includes('宽松'))
 				failures.push(`/archive backup preview mismatch: "${previewTxt}" (expected history=${expectedHistCount})`)
 			await page.click('[data-backup-apply]')
 			await page.locator('[data-archive-history]').waitFor({ state: 'visible', timeout: 5000 })
 			const restoredFontPref = await page.evaluate(() => localStorage.getItem('sakimu.reader.fontSize'))
 			const restoredFontVar = await page.evaluate(() => document.documentElement.style.getPropertyValue('--article-font-size').trim())
+			const restoredLineHeightPref = await page.evaluate(() => localStorage.getItem('sakimu.reader.lineHeight'))
+			const restoredLineHeightVar = await page.evaluate(() => document.documentElement.style.getPropertyValue('--article-line-height').trim())
 			const restoredStatus = (await page.locator('[data-backup-status]').textContent())?.trim() || ''
-			if (restoredFontPref !== 'large' || restoredFontVar !== '1.1rem' || !restoredStatus.includes('已恢复阅读数据'))
-				failures.push(`/archive backup restore failed: font=${restoredFontPref} var=${restoredFontVar} status="${restoredStatus}"`)
+			if (restoredFontPref !== 'large' || restoredFontVar !== '1.1rem' || restoredLineHeightPref !== 'relaxed' || restoredLineHeightVar !== '2.05' || !restoredStatus.includes('已恢复阅读数据'))
+				failures.push(`/archive backup restore failed: font=${restoredFontPref} var=${restoredFontVar} lh=${restoredLineHeightPref} lhVar=${restoredLineHeightVar} status="${restoredStatus}"`)
 
 			await page.click('[data-archive-history-clear]')
 			await page.locator('[data-archive-history]').waitFor({ state: 'detached', timeout: 5000 })
@@ -869,9 +902,11 @@ async function main() {
 			await page.locator('a[href="/2026/10005-blog-giscus-comment"]').first().click()
 			await page.waitForURL(`${origin}/2026/10005-blog-giscus-comment`, { timeout: 8000 })
 			const largeAfterRestore = await page.locator('.article-actions button[data-reader-font="large"]').getAttribute('aria-pressed')
-			if (largeAfterRestore !== 'true')
-				failures.push(`Restored fontSize=large did not reflect on article page: pressed=${largeAfterRestore}`)
+			const relaxedAfterRestore = await page.locator('.article-actions button[data-reader-line-height="relaxed"]').getAttribute('aria-pressed')
+			if (largeAfterRestore !== 'true' || relaxedAfterRestore !== 'true')
+				failures.push(`Restored fontSize=large / lineHeight=relaxed did not reflect on article page: font=${largeAfterRestore} lh=${relaxedAfterRestore}`)
 			await page.click('.article-actions button[data-reader-font="normal"]')
+			await page.click('.article-actions button[data-reader-line-height="normal"]')
 			await page.click('.article-actions button[data-action-bookmark]')
 			const bmPressedAfter = await page.locator('.article-actions button[data-action-bookmark]').getAttribute('aria-pressed')
 			page.off('request', onBookmarkReq)

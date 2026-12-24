@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { BookmarkEntry } from '~~/shared/utils/bookmarks'
 import type { CitationFormat } from '~~/shared/utils/citation'
-import type { ReaderFontSize } from '~~/shared/utils/reader-prefs'
+import type { ReaderFontSize, ReaderLineHeight } from '~~/shared/utils/reader-prefs'
 import type { ReadingHistoryEntry } from '~~/shared/utils/reading-history'
 import {
 	getSafeLocalStorage,
@@ -18,9 +18,15 @@ import {
 	buildCanonicalArticleUrl,
 	buildMarkdownCitation,
 	getReaderFontSizeCssValue,
+	getReaderLineHeightCssValue,
 	READER_FONT_SIZE_OPTIONS,
+	READER_LINE_HEIGHT_OPTIONS,
+	tryReadReaderFocusMode,
 	tryReadReaderFontSize,
+	tryReadReaderLineHeight,
+	writeReaderFocusMode,
 	writeReaderFontSize,
+	writeReaderLineHeight,
 } from '~~/shared/utils/reader-prefs'
 import {
 	recordReadingHistory,
@@ -38,6 +44,10 @@ const props = defineProps<{
 const appConfig = useAppConfig()
 const fontSize = useState<ReaderFontSize>('reader-font-size', () => 'normal')
 const fontSizeSessionFallback = useState<boolean>('reader-font-size-session-fallback', () => false)
+const lineHeight = useState<ReaderLineHeight>('reader-line-height', () => 'normal')
+const lineHeightSessionFallback = useState<boolean>('reader-line-height-session-fallback', () => false)
+const focusMode = useState<boolean>('reader-focus-mode', () => false)
+const focusModeSessionFallback = useState<boolean>('reader-focus-mode-session-fallback', () => false)
 const bookmarks = useState<BookmarkEntry[]>('reader-bookmarks', () => [])
 const bookmarksSessionFallback = useState<boolean>('reader-bookmarks-session-fallback', () => false)
 const historyEntries = useState<ReadingHistoryEntry[]>('reader-history', () => [])
@@ -66,6 +76,21 @@ function applyFontSizeCss(size: ReaderFontSize) {
 	document.documentElement.style.setProperty('--article-font-size', getReaderFontSizeCssValue(size))
 }
 
+function applyLineHeightCss(lh: ReaderLineHeight) {
+	if (typeof document === 'undefined')
+		return
+	document.documentElement.style.setProperty('--article-line-height', getReaderLineHeightCssValue(lh))
+}
+
+function applyFocusModeAttr(enabled: boolean) {
+	if (typeof document === 'undefined')
+		return
+	if (enabled)
+		document.documentElement.setAttribute('data-reader-focus', 'true')
+	else
+		document.documentElement.removeAttribute('data-reader-focus')
+}
+
 function showStatus(msg: string) {
 	statusMessage.value = msg
 	if (statusTimer !== undefined)
@@ -83,6 +108,24 @@ function selectFontSize(size: ReaderFontSize) {
 	fontSizeSessionFallback.value = !persisted
 	const label = READER_FONT_SIZE_OPTIONS.find(opt => opt.id === size)?.label ?? '标准'
 	showStatus(`正文字号已切换为${label}`)
+}
+
+function selectLineHeight(lh: ReaderLineHeight) {
+	lineHeight.value = lh
+	applyLineHeightCss(lh)
+	const persisted = writeReaderLineHeight(lh, getSafeLocalStorage())
+	lineHeightSessionFallback.value = !persisted
+	const label = READER_LINE_HEIGHT_OPTIONS.find(opt => opt.id === lh)?.label ?? '标准'
+	showStatus(`正文行距已切换为${label}`)
+}
+
+function handleToggleFocusMode() {
+	const next = !focusMode.value
+	focusMode.value = next
+	applyFocusModeAttr(next)
+	const persisted = writeReaderFocusMode(next, getSafeLocalStorage())
+	focusModeSessionFallback.value = !persisted
+	showStatus(next ? '已开启专注阅读模式' : '已退出专注阅读模式')
 }
 
 async function copyText(text: string): Promise<boolean> {
@@ -219,6 +262,22 @@ onMounted(() => {
 			fontSizeSessionFallback.value = true
 	}
 	applyFontSizeCss(fontSize.value)
+	if (!lineHeightSessionFallback.value) {
+		const lhResult = tryReadReaderLineHeight(storage)
+		if (lhResult.ok)
+			lineHeight.value = lhResult.lineHeight
+		else
+			lineHeightSessionFallback.value = true
+	}
+	applyLineHeightCss(lineHeight.value)
+	if (!focusModeSessionFallback.value) {
+		const focusResult = tryReadReaderFocusMode(storage)
+		if (focusResult.ok)
+			focusMode.value = focusResult.focusMode
+		else
+			focusModeSessionFallback.value = true
+	}
+	applyFocusModeAttr(focusMode.value)
 	if (!bookmarksSessionFallback.value) {
 		const readResult = tryReadBookmarks(storage)
 		if (readResult.ok)
@@ -232,6 +291,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+	applyFocusModeAttr(false)
 	if (typeof window !== 'undefined')
 		window.removeEventListener('scroll', onHistoryScroll)
 	if (historyRafId !== undefined && typeof window !== 'undefined') {
@@ -268,7 +328,34 @@ onBeforeUnmount(() => {
 		</button>
 	</div>
 
+	<div class="actions-group" role="group" aria-label="正文行距调节">
+		<span class="actions-label">行距</span>
+		<button
+			v-for="opt in READER_LINE_HEIGHT_OPTIONS"
+			:key="opt.id"
+			type="button"
+			class="action-pill"
+			:class="{ active: lineHeight === opt.id }"
+			:data-reader-line-height="opt.id"
+			:aria-pressed="lineHeight === opt.id"
+			@click="selectLineHeight(opt.id)"
+		>
+			{{ opt.label }}
+		</button>
+	</div>
+
 	<div class="actions-group actions-share" role="group" aria-label="文章快捷操作">
+		<button
+			type="button"
+			class="action-btn"
+			:class="{ active: focusMode }"
+			data-action-focus
+			:aria-pressed="focusMode"
+			@click="handleToggleFocusMode"
+		>
+			<Icon :name="focusMode ? 'tabler:arrows-minimize' : 'tabler:arrows-maximize'" aria-hidden="true" />
+			<span>{{ focusMode ? '退出专注' : '专注阅读' }}</span>
+		</button>
 		<button
 			type="button"
 			class="action-btn"

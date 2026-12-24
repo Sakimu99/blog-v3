@@ -168,4 +168,18 @@
 		backdrop-filter: none;
 	}
 }
+
+@media not (max-width: $breakpoint-mobile) {
+	:root[data-reader-focus="true"] {
+		#blog-sidebar,
+		#blog-aside {
+			display: none;
+		}
+
+		#content {
+			width: 100%;
+			max-width: 52rem;
+		}
+	}
+}
 </style>

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { BookmarkEntry } from '~~/shared/utils/bookmarks'
-import type { ReaderFontSize } from '~~/shared/utils/reader-prefs'
+import type { ReaderFontSize, ReaderLineHeight } from '~~/shared/utils/reader-prefs'
 import type { ReadingHistoryEntry } from '~~/shared/utils/reading-history'
 import type { ArticleProps } from '~/types/article'
 import { groupBy } from 'es-toolkit/array'
@@ -21,9 +21,13 @@ import {
 } from '~~/shared/utils/reader-backup'
 import {
 	getReaderFontSizeCssValue,
+	getReaderLineHeightCssValue,
 	READER_FONT_SIZE_OPTIONS,
+	READER_LINE_HEIGHT_OPTIONS,
 	tryReadReaderFontSize,
+	tryReadReaderLineHeight,
 	writeReaderFontSize,
+	writeReaderLineHeight,
 } from '~~/shared/utils/reader-prefs'
 import {
 	formatReadingProgressLabel,
@@ -65,6 +69,8 @@ const historyEntries = useState<ReadingHistoryEntry[]>('reader-history', () => [
 const historySessionFallback = useState<boolean>('reader-history-session-fallback', () => false)
 const fontSize = useState<ReaderFontSize>('reader-font-size', () => 'normal')
 const fontSizeSessionFallback = useState<boolean>('reader-font-size-session-fallback', () => false)
+const lineHeight = useState<ReaderLineHeight>('reader-line-height', () => 'normal')
+const lineHeightSessionFallback = useState<boolean>('reader-line-height-session-fallback', () => false)
 const historyStatus = ref('')
 const bookmarkedOnly = ref(false)
 const showImportPanel = ref(false)
@@ -83,6 +89,13 @@ const previewFontLabel = computed(() => {
 	if (!preview?.ok)
 		return ''
 	return READER_FONT_SIZE_OPTIONS.find(opt => opt.id === preview.data.fontSize)?.label ?? '标准'
+})
+
+const previewLineHeightLabel = computed(() => {
+	const preview = importPreview.value
+	if (!preview?.ok)
+		return ''
+	return READER_LINE_HEIGHT_OPTIONS.find(opt => opt.id === preview.data.lineHeight)?.label ?? '标准'
 })
 
 const recentHistoryItems = computed(() => {
@@ -192,6 +205,7 @@ async function copyBackupText(text: string): Promise<boolean> {
 async function handleExportBackup() {
 	const json = serializeReaderBackup({
 		fontSize: fontSize.value,
+		lineHeight: lineHeight.value,
 		bookmarks: bookmarks.value,
 		history: historyEntries.value,
 	})
@@ -225,24 +239,30 @@ function handleApplyBackup() {
 	bookmarks.value = parsed.data.bookmarks
 	historyEntries.value = parsed.data.history
 	fontSize.value = parsed.data.fontSize
-	if (typeof document !== 'undefined')
+	lineHeight.value = parsed.data.lineHeight
+	if (typeof document !== 'undefined') {
 		document.documentElement.style.setProperty('--article-font-size', getReaderFontSizeCssValue(parsed.data.fontSize))
+		document.documentElement.style.setProperty('--article-line-height', getReaderLineHeightCssValue(parsed.data.lineHeight))
+	}
 
 	const bmOk = writeBookmarks(parsed.data.bookmarks, storage)
 	const histOk = writeReadingHistory(parsed.data.history, storage)
 	const fontOk = writeReaderFontSize(parsed.data.fontSize, storage)
+	const lhOk = writeReaderLineHeight(parsed.data.lineHeight, storage)
 	bookmarksSessionFallback.value = !bmOk
 	historySessionFallback.value = !histOk
 	fontSizeSessionFallback.value = !fontOk
+	lineHeightSessionFallback.value = !lhOk
 
 	const fontLabel = READER_FONT_SIZE_OPTIONS.find(opt => opt.id === parsed.data.fontSize)?.label ?? '标准'
-	const persistedAll = bmOk && histOk && fontOk
+	const lhLabel = READER_LINE_HEIGHT_OPTIONS.find(opt => opt.id === parsed.data.lineHeight)?.label ?? '标准'
+	const persistedAll = bmOk && histOk && fontOk && lhOk
 	showImportPanel.value = false
 	importDraft.value = ''
 	setBackupStatus(
 		persistedAll
-			? `已恢复阅读数据：收藏 ${parsed.data.bookmarks.length} 篇 · 历史 ${parsed.data.history.length} 条 · 字号「${fontLabel}」`
-			: `已恢复到当前会话（浏览器存储受限）：收藏 ${parsed.data.bookmarks.length} 篇 · 历史 ${parsed.data.history.length} 条 · 字号「${fontLabel}」`,
+			? `已恢复阅读数据：收藏 ${parsed.data.bookmarks.length} 篇 · 历史 ${parsed.data.history.length} 条 · 字号「${fontLabel}」· 行距「${lhLabel}」`
+			: `已恢复到当前会话（浏览器存储受限）：收藏 ${parsed.data.bookmarks.length} 篇 · 历史 ${parsed.data.history.length} 条 · 字号「${fontLabel}」· 行距「${lhLabel}」`,
 	)
 }
 
@@ -269,8 +289,17 @@ onMounted(() => {
 		else
 			fontSizeSessionFallback.value = true
 	}
-	if (typeof document !== 'undefined')
+	if (!lineHeightSessionFallback.value) {
+		const lhResult = tryReadReaderLineHeight(storage)
+		if (lhResult.ok)
+			lineHeight.value = lhResult.lineHeight
+		else
+			lineHeightSessionFallback.value = true
+	}
+	if (typeof document !== 'undefined') {
 		document.documentElement.style.setProperty('--article-font-size', getReaderFontSizeCssValue(fontSize.value))
+		document.documentElement.style.setProperty('--article-line-height', getReaderLineHeightCssValue(lineHeight.value))
+	}
 })
 
 onBeforeUnmount(() => {
@@ -507,7 +536,7 @@ function getArticleYear(article: ArticleProps) {
 				placeholder="{ &quot;format&quot;: &quot;blog-reader-backup-1&quot;, ... }"
 			/>
 			<div v-if="importPreview?.ok" class="archive-backup-preview" data-backup-preview>
-				将恢复：收藏 {{ importPreview.data.bookmarks.length }} 篇 · 阅读历史 {{ importPreview.data.history.length }} 条 · 字号「{{ previewFontLabel }}」
+				将恢复：收藏 {{ importPreview.data.bookmarks.length }} 篇 · 阅读历史 {{ importPreview.data.history.length }} 条 · 字号「{{ previewFontLabel }}」· 行距「{{ previewLineHeightLabel }}」
 				<span v-if="importPreview.droppedBookmarks > 0 || importPreview.droppedHistory > 0">
 					（已自动过滤 {{ importPreview.droppedBookmarks + importPreview.droppedHistory }} 条无效或超限记录）
 				</span>

@@ -9,10 +9,11 @@ import {
 import { MAX_READING_HISTORY } from '../../shared/utils/reading-history'
 
 describe('reader-backup serialization and validation', () => {
-	it('roundtrips fontSize, bookmarks, and reading history with format blog-reader-backup-1', () => {
+	it('roundtrips fontSize, lineHeight, bookmarks, and reading history with format blog-reader-backup-1', () => {
 		const serialized = serializeReaderBackup({
 			exportedAt: 1_766_620_000_000,
 			fontSize: 'xlarge',
+			lineHeight: 'relaxed',
 			bookmarks: [
 				{ path: '/2026/10005-blog-giscus-comment/', title: '  Giscus\x00评论指南  ', savedAt: 2000 },
 				{ path: '/2026/10003-terminal_better_macos', title: '终端美化', savedAt: 1000 },
@@ -29,6 +30,7 @@ describe('reader-backup serialization and validation', () => {
 		expect(parsed.data.format).toBe(READER_BACKUP_FORMAT)
 		expect(parsed.data.exportedAt).toBe(1_766_620_000_000)
 		expect(parsed.data.fontSize).toBe('xlarge')
+		expect(parsed.data.lineHeight).toBe('relaxed')
 		expect(parsed.data.bookmarks).toEqual([
 			{ path: '/2026/10005-blog-giscus-comment', title: 'Giscus 评论指南', savedAt: 2000 },
 			{ path: '/2026/10003-terminal_better_macos', title: '终端美化', savedAt: 1000 },
@@ -62,10 +64,28 @@ describe('reader-backup serialization and validation', () => {
 		expect(parseReaderBackup(multibyteBomb).ok).toBe(false)
 	})
 
-	it('filters malicious paths, enforces 50/20 caps, normalizes unknown fontSize, and strips prototype-pollution keys', () => {
+	it('stays backward-compatible with legacy blog-reader-backup-1 payloads missing lineHeight', () => {
+		const legacyJson = JSON.stringify({
+			format: READER_BACKUP_FORMAT,
+			exportedAt: 1_766_600_000_000,
+			fontSize: 'large',
+			bookmarks: [{ path: '/2026/10001-hello-world', title: 'Hello', savedAt: 100 }],
+			history: [],
+		})
+		const parsed = parseReaderBackup(legacyJson)
+		expect(parsed.ok).toBe(true)
+		if (!parsed.ok)
+			return
+		expect(parsed.data.fontSize).toBe('large')
+		expect(parsed.data.lineHeight).toBe('normal')
+		expect(parsed.data.bookmarks).toHaveLength(1)
+	})
+
+	it('filters malicious paths, enforces 50/20 caps, normalizes unknown fontSize/lineHeight, and strips prototype-pollution keys', () => {
 		const raw = JSON.stringify({
 			format: READER_BACKUP_FORMAT,
 			fontSize: '999px; background:url(javascript:alert(1))',
+			lineHeight: '999; expression(alert(1))',
 			bookmarks: [
 				{ path: 'https://evil.example/x', title: 'evil', savedAt: 1 },
 				{ path: '//evil.example/x', title: 'proto-rel', savedAt: 2 },
@@ -94,6 +114,7 @@ describe('reader-backup serialization and validation', () => {
 		if (!parsed.ok)
 			return
 		expect(parsed.data.fontSize).toBe('normal')
+		expect(parsed.data.lineHeight).toBe('normal')
 		expect(parsed.data.bookmarks).toHaveLength(MAX_BOOKMARKS)
 		expect(parsed.data.history).toHaveLength(MAX_READING_HISTORY)
 		expect(parsed.data.history[0]?.progressPct).toBe(100)

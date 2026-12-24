@@ -1,8 +1,8 @@
 import type { BookmarkEntry } from './bookmarks'
-import type { ReaderFontSize } from './reader-prefs'
+import type { ReaderFontSize, ReaderLineHeight } from './reader-prefs'
 import type { ReadingHistoryEntry } from './reading-history'
 import { sanitizeBookmarksList } from './bookmarks'
-import { normalizeReaderFontSize } from './reader-prefs'
+import { normalizeReaderFontSize, normalizeReaderLineHeight } from './reader-prefs'
 import { sanitizeReadingHistoryList } from './reading-history'
 
 export const READER_BACKUP_FORMAT = 'blog-reader-backup-1' as const
@@ -12,12 +12,14 @@ export interface ReaderBackupPayload {
 	format: typeof READER_BACKUP_FORMAT
 	exportedAt: number
 	fontSize: ReaderFontSize
+	lineHeight: ReaderLineHeight
 	bookmarks: BookmarkEntry[]
 	history: ReadingHistoryEntry[]
 }
 
 export interface ReaderBackupInput {
 	fontSize?: unknown
+	lineHeight?: unknown
 	bookmarks?: unknown
 	history?: unknown
 	exportedAt?: number
@@ -52,6 +54,7 @@ export function serializeReaderBackup(input: ReaderBackupInput = {}): string {
 		format: READER_BACKUP_FORMAT,
 		exportedAt: normalizeTimestamp(input.exportedAt, Date.now()),
 		fontSize: normalizeReaderFontSize(input.fontSize),
+		lineHeight: normalizeReaderLineHeight(input.lineHeight),
 		bookmarks: sanitizeBookmarksList(input.bookmarks ?? []),
 		history: sanitizeReadingHistoryList(input.history ?? []),
 	}
@@ -88,6 +91,7 @@ export function parseReaderBackup(rawJson: unknown): ReaderBackupParseResult {
 		format?: unknown
 		exportedAt?: unknown
 		fontSize?: unknown
+		lineHeight?: unknown
 		bookmarks?: unknown
 		history?: unknown
 	}
@@ -112,6 +116,7 @@ export function parseReaderBackup(rawJson: unknown): ReaderBackupParseResult {
 			format: READER_BACKUP_FORMAT,
 			exportedAt: normalizeTimestamp(record.exportedAt, 0),
 			fontSize: normalizeReaderFontSize(record.fontSize),
+			lineHeight: normalizeReaderLineHeight(record.lineHeight),
 			bookmarks,
 			history,
 		},
