@@ -794,6 +794,18 @@ async function main() {
 				failures.push(`ArticleActions bookmark toggle failed: pressed=${bmPressed} stored=${bmStored}`)
 			await page.locator('aside#blog-sidebar a[href="/archive"]').first().click()
 			await page.waitForURL(`${origin}/archive`, { timeout: 8000 })
+			// Reading history resume strip E2E (recorded passively from article 10005 scroll -> visible on /archive -> clear)
+			await page.locator('[data-archive-history]').waitFor({ state: 'visible', timeout: 5000 })
+			const histLinkHref = await page.locator('[data-archive-history] a.archive-history-link').first().getAttribute('href')
+			const histBadge = (await page.locator('[data-archive-history] .archive-history-badge').first().textContent())?.trim() || ''
+			if (histLinkHref !== '/2026/10005-blog-giscus-comment' || !histBadge.includes('已读'))
+				failures.push(`/archive reading history strip invalid: href=${histLinkHref} badge="${histBadge}"`)
+			await page.click('[data-archive-history-clear]')
+			await page.locator('[data-archive-history]').waitFor({ state: 'detached', timeout: 5000 })
+			const histClearStatus = (await page.locator('[data-archive-history-status]').textContent())?.trim() || ''
+			if (!histClearStatus.includes('已清空'))
+				failures.push(`/archive reading history clear status missing: "${histClearStatus}"`)
+
 			await page.waitForFunction(() => (document.querySelector('button[data-archive-bookmarks]')?.textContent || '').includes('1'), undefined, { timeout: 5000 })
 			await page.click('button[data-archive-bookmarks]')
 			await page.waitForFunction(() => document.querySelectorAll('.archive-list .article-item').length === 1, undefined, { timeout: 5000 })

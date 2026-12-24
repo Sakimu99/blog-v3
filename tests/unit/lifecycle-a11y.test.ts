@@ -147,21 +147,26 @@ describe('interactive component lifecycle & a11y contracts', () => {
 		expect(tocComposableSrc).toContain('removeEventListener(\'scroll\'')
 		expect(tocComposableSrc).toContain('onBeforeUnmount')
 
-		// archive.vue uses zero-WASM client filtering, bookmark filter pill, live status region, and zero innerHTML
+		// archive.vue uses zero-WASM client filtering, bookmark filter pill, reading history strip, live status region, and zero innerHTML
 		const archiveSrc = readFileSync('app/pages/archive.vue', 'utf8')
 		expect(archiveSrc).toContain('role="status"')
 		expect(archiveSrc).toContain('aria-live="polite"')
 		expect(archiveSrc).toContain('filterArchiveArticles')
 		expect(archiveSrc).toContain('data-archive-bookmarks')
 		expect(archiveSrc).toContain('tryReadBookmarks')
+		expect(archiveSrc).toContain('data-archive-history')
+		expect(archiveSrc).toContain('data-archive-history-clear')
 		expect(archiveSrc).not.toContain('innerHTML')
 		expect(archiveSrc).not.toContain('v-html')
 
-		// ArticleActions.vue uses explicit type="button", bookmark toggle, aria-pressed, aria-live, timer cleanup, and zero innerHTML
+		// ArticleActions.vue uses explicit type="button", bookmark toggle, passive history scroll cleanup, aria-pressed, aria-live, timer cleanup, and zero innerHTML
 		const actionsSrc = readFileSync('app/components/post/ArticleActions.vue', 'utf8')
 		expect(actionsSrc).toContain('type="button"')
 		expect(actionsSrc).toContain('data-action-bookmark')
 		expect(actionsSrc).toContain('toggleBookmark')
+		expect(actionsSrc).toContain('{ passive: true }')
+		expect(actionsSrc).toContain('removeEventListener(\'scroll\'')
+		expect(actionsSrc).toContain('cancelAnimationFrame')
 		expect(actionsSrc).toContain(':aria-pressed=')
 		expect(actionsSrc).toContain('aria-live="polite"')
 		expect(actionsSrc).toContain('clearTimeout')

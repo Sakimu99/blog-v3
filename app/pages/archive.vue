@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { BookmarkEntry } from '~~/shared/utils/bookmarks'
+import type { ReadingHistoryEntry } from '~~/shared/utils/reading-history'
 import type { ArticleProps } from '~/types/article'
 import { groupBy } from 'es-toolkit/array'
 import { sumBy } from 'es-toolkit/math'
@@ -12,6 +13,11 @@ import {
 	parseArchiveQueryParams,
 } from '~~/shared/utils/archive-filter'
 import { getSafeLocalStorage, tryReadBookmarks } from '~~/shared/utils/bookmarks'
+import {
+	formatReadingProgressLabel,
+	tryReadReadingHistory,
+	writeReadingHistory,
+} from '~~/shared/utils/reading-history'
 
 const appConfig = useAppConfig()
 useSeoMeta({
@@ -43,7 +49,26 @@ const selectedTag = ref<string | undefined>(initialParams.tag)
 const searchQuery = ref<string>(initialParams.query)
 const bookmarks = useState<BookmarkEntry[]>('reader-bookmarks', () => [])
 const bookmarksSessionFallback = useState<boolean>('reader-bookmarks-session-fallback', () => false)
+const historyEntries = useState<ReadingHistoryEntry[]>('reader-history', () => [])
+const historySessionFallback = useState<boolean>('reader-history-session-fallback', () => false)
+const historyStatus = ref('')
 const bookmarkedOnly = ref(false)
+
+const recentHistoryItems = computed(() => {
+	const publicByPath = new Map(
+		listSorted.value
+			.filter(article => Boolean(article.path))
+			.map(article => [article.path!, article]),
+	)
+	return historyEntries.value
+		.filter(entry => publicByPath.has(entry.path))
+		.slice(0, 4)
+		.map(entry => ({
+			path: entry.path,
+			title: publicByPath.get(entry.path)?.title || entry.title || entry.path,
+			progressLabel: formatReadingProgressLabel(entry.progressPct),
+		}))
+})
 
 const bookmarkedPathSet = computed(() => new Set(bookmarks.value.map(item => item.path)))
 const matchedBookmarkCount = computed(() =>
@@ -87,13 +112,28 @@ function resetFilters() {
 	bookmarkedOnly.value = false
 }
 
+function handleClearHistory() {
+	historyEntries.value = []
+	const persisted = writeReadingHistory([], getSafeLocalStorage())
+	historySessionFallback.value = !persisted
+	historyStatus.value = '已清空最近阅读记录'
+}
+
 onMounted(() => {
+	const storage = getSafeLocalStorage()
 	if (!bookmarksSessionFallback.value) {
-		const readResult = tryReadBookmarks(getSafeLocalStorage())
+		const readResult = tryReadBookmarks(storage)
 		if (readResult.ok)
 			bookmarks.value = readResult.entries
 		else
 			bookmarksSessionFallback.value = true
+	}
+	if (!historySessionFallback.value) {
+		const histResult = tryReadReadingHistory(storage)
+		if (histResult.ok)
+			historyEntries.value = histResult.entries
+		else
+			historySessionFallback.value = true
 	}
 })
 
@@ -181,6 +221,42 @@ function getArticleYear(article: ArticleProps) {
 			/>
 		</ZSecret>
 	</PostOrderToggle>
+
+	<section
+		v-if="recentHistoryItems.length > 0"
+		class="archive-history-strip reading-surface-soft"
+		aria-label="最近阅读与继续阅读"
+		data-archive-history
+	>
+		<div class="archive-history-header">
+			<span class="archive-history-title">
+				<Icon name="tabler:history" aria-hidden="true" />
+				<span>最近阅读 · 继续阅读</span>
+			</span>
+			<button
+				type="button"
+				class="archive-history-clear"
+				data-archive-history-clear
+				@click="handleClearHistory"
+			>
+				清空记录
+			</button>
+		</div>
+		<div class="archive-history-grid">
+			<UtilLink
+				v-for="item in recentHistoryItems"
+				:key="item.path"
+				:to="item.path"
+				class="archive-history-link"
+			>
+				<span class="archive-history-item-title">{{ item.title }}</span>
+				<span class="archive-history-badge">{{ item.progressLabel }}</span>
+			</UtilLink>
+		</div>
+	</section>
+	<p class="sr-only" role="status" aria-live="polite" data-archive-history-status>
+		{{ historyStatus }}
+	</p>
 
 	<section class="archive-filter-bar reading-surface-soft" aria-label="归档即时筛选">
 		<div class="archive-search-row">
@@ -553,6 +629,95 @@ function getArticleYear(article: ArticleProps) {
 	margin: 0;
 	font-size: 0.95rem;
 	color: var(--c-text-2);
+}
+
+.archive-history-strip {
+	display: flex;
+	flex-direction: column;
+	gap: 0.55rem;
+	min-width: 0;
+	margin: 0.75rem 0 0.5rem;
+	padding: 0.7rem 0.85rem;
+	border: 1px solid var(--c-border);
+	border-radius: 0.85rem;
+}
+
+.archive-history-header {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.5rem;
+}
+
+.archive-history-title {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.3rem;
+	font-size: 0.8rem;
+	font-weight: 600;
+	color: var(--c-text-2);
+}
+
+.archive-history-clear {
+	padding: 0.16rem 0.55rem;
+	border: 1px solid var(--c-border);
+	border-radius: 999px;
+	background-color: var(--c-bg-1);
+	font-size: 0.74rem;
+	color: var(--c-text-3);
+	cursor: pointer;
+	transition: border-color 0.2s, color 0.2s;
+
+	&:hover {
+		border-color: var(--c-primary);
+		color: var(--c-primary);
+	}
+}
+
+.archive-history-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+	gap: 0.45rem;
+	min-width: 0;
+}
+
+.archive-history-link {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.5rem;
+	min-width: 0;
+	padding: 0.45rem 0.65rem;
+	border: 1px solid var(--c-border);
+	border-radius: 0.6rem;
+	background-color: var(--c-bg-1);
+	font-size: 0.8rem;
+	color: var(--c-text-1);
+	transition: border-color 0.2s, color 0.2s;
+
+	&:hover {
+		border-color: var(--c-primary);
+		color: var(--c-primary);
+	}
+}
+
+.archive-history-item-title {
+	min-width: 0;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.archive-history-badge {
+	flex-shrink: 0;
+	padding: 0.08rem 0.42rem;
+	border-radius: 999px;
+	background-color: var(--c-primary-soft);
+	font-size: 0.72rem;
+	font-variant-numeric: tabular-nums;
+	font-weight: 600;
+	color: var(--c-primary);
 }
 
 .sr-only {

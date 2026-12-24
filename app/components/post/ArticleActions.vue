@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { BookmarkEntry } from '~~/shared/utils/bookmarks'
 import type { ReaderFontSize } from '~~/shared/utils/reader-prefs'
+import type { ReadingHistoryEntry } from '~~/shared/utils/reading-history'
 import {
 	getSafeLocalStorage,
 	isBookmarked,
@@ -16,6 +17,11 @@ import {
 	readReaderFontSize,
 	writeReaderFontSize,
 } from '~~/shared/utils/reader-prefs'
+import {
+	recordReadingHistory,
+	tryReadReadingHistory,
+	writeReadingHistory,
+} from '~~/shared/utils/reading-history'
 
 const props = defineProps<{
 	title?: string
@@ -26,9 +32,14 @@ const appConfig = useAppConfig()
 const fontSize = ref<ReaderFontSize>('normal')
 const bookmarks = useState<BookmarkEntry[]>('reader-bookmarks', () => [])
 const bookmarksSessionFallback = useState<boolean>('reader-bookmarks-session-fallback', () => false)
+const historyEntries = useState<ReadingHistoryEntry[]>('reader-history', () => [])
+const historySessionFallback = useState<boolean>('reader-history-session-fallback', () => false)
 const bookmarked = computed(() => isBookmarked(bookmarks.value, props.path))
 const statusMessage = ref('')
 let statusTimer: ReturnType<typeof setTimeout> | undefined
+let historyTimer: ReturnType<typeof setTimeout> | undefined
+let historyRafId: number | undefined
+let latestProgressPct = 0
 
 function applyFontSizeCss(size: ReaderFontSize) {
 	if (typeof document === 'undefined')
@@ -123,6 +134,55 @@ function handleToggleBookmark() {
 		showStatus('已从本地收藏夹移除')
 }
 
+function computeCurrentScrollPct(): number {
+	if (typeof window === 'undefined' || typeof document === 'undefined')
+		return 0
+	const scrollable = document.documentElement.scrollHeight - window.innerHeight
+	if (scrollable <= 0)
+		return 100
+	return Math.max(0, Math.min(100, Math.round((window.scrollY / scrollable) * 100)))
+}
+
+function flushReadingHistory(progressPct = latestProgressPct) {
+	if (!props.path)
+		return
+	const storage = getSafeLocalStorage()
+	let baseEntries = historyEntries.value
+	if (!historySessionFallback.value) {
+		const readResult = tryReadReadingHistory(storage)
+		if (readResult.ok)
+			baseEntries = readResult.entries
+		else
+			historySessionFallback.value = true
+	}
+	const next = recordReadingHistory(baseEntries, {
+		path: props.path,
+		title: props.title,
+		progressPct,
+	})
+	historyEntries.value = next
+	if (!writeReadingHistory(next, storage))
+		historySessionFallback.value = true
+}
+
+function onHistoryScroll() {
+	if (historyRafId !== undefined)
+		return
+	historyRafId = window.requestAnimationFrame(() => {
+		historyRafId = undefined
+		const nextPct = computeCurrentScrollPct()
+		if (nextPct > latestProgressPct) {
+			latestProgressPct = nextPct
+			if (historyTimer !== undefined)
+				clearTimeout(historyTimer)
+			historyTimer = setTimeout(() => {
+				historyTimer = undefined
+				flushReadingHistory(latestProgressPct)
+			}, 300)
+		}
+	})
+}
+
 onMounted(() => {
 	const storage = getSafeLocalStorage()
 	const saved = readReaderFontSize(storage)
@@ -135,9 +195,23 @@ onMounted(() => {
 		else
 			bookmarksSessionFallback.value = true
 	}
+	latestProgressPct = computeCurrentScrollPct()
+	flushReadingHistory(latestProgressPct)
+	window.addEventListener('scroll', onHistoryScroll, { passive: true })
 })
 
 onBeforeUnmount(() => {
+	if (typeof window !== 'undefined')
+		window.removeEventListener('scroll', onHistoryScroll)
+	if (historyRafId !== undefined && typeof window !== 'undefined') {
+		window.cancelAnimationFrame(historyRafId)
+		historyRafId = undefined
+	}
+	if (historyTimer !== undefined) {
+		clearTimeout(historyTimer)
+		historyTimer = undefined
+	}
+	flushReadingHistory(Math.max(latestProgressPct, computeCurrentScrollPct()))
 	if (statusTimer !== undefined) {
 		clearTimeout(statusTimer)
 		statusTimer = undefined
