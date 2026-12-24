@@ -69,6 +69,18 @@ describe('readingDigest archive state/duration filtering and Markdown export', (
 			filterArchiveByReadingState(articles, { readingState: 'unread', bookmarkedPaths, historyEntries }).map(a => a.path),
 		).toEqual(['/2026/10004-weixin-hermes-bot'])
 
+		// 'noted' state composes with duration filter
+		const notesEntries = [
+			{ path: '/2026/10003-terminal_better_macos', title: 'macOS', content: '终端笔记', updatedAt: 2000 },
+			{ path: '/2026/10005-blog-giscus-comment/', title: 'Giscus', content: '评论笔记', updatedAt: 1000 },
+		]
+		expect(
+			filterArchiveByReadingState(articles, { readingState: 'noted', notesEntries }).map(a => a.path),
+		).toEqual(['/2026/10003-terminal_better_macos', '/2026/10005-blog-giscus-comment'])
+		expect(
+			filterArchiveByReadingState(articles, { readingState: 'noted', duration: 'quick', notesEntries }).map(a => a.path),
+		).toEqual(['/2026/10005-blog-giscus-comment'])
+
 		// Duration filters (quick <= 5 min, deep > 5 min) combined with reading state
 		expect(
 			filterArchiveByReadingState(articles, { duration: 'quick' }).map(a => a.path),

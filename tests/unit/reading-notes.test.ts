@@ -2,7 +2,11 @@ import { describe, expect, it } from 'vitest'
 import { buildReadingListMarkdown } from '~~/app/utils/readingDigest'
 import {
 	buildReadingNoteExcerpt,
+	buildStudyNotebookMarkdown,
+	filterStudyNotes,
 	formatArticleNoteMarkdown,
+	MAX_NOTEBOOK_EXPORT_BYTES,
+	STUDY_NOTEBOOK_FILENAME,
 } from '~~/app/utils/readingNotes'
 import {
 	parseReaderBackup,
@@ -199,5 +203,63 @@ describe('readingNotes local study-notes engine, backup roundtrip, and digest in
 		)
 		expect(listMd.markdown).toContain('   > 笔记：记住 &lt;script&gt;alert(1)&lt;/script&gt; &amp; \\`rm -rf\\` \\| \\[link\\] 第二行摘要')
 		expect(listMd.markdown).not.toContain('<script>')
+	})
+
+	it('filters study notes across title/content and exports escaped, UTF-8-bounded Markdown notebooks', () => {
+		const notes = [
+			{
+				path: '/2026/10005-blog-giscus-comment',
+				title: 'Giscus',
+				content: '核心要点：<script>xss</script> & `strict` | [ref]\n多行记录',
+				updatedAt: 2000,
+			},
+			{
+				path: '/2026/10003-terminal_better_macos',
+				title: 'macOS 终端',
+				content: '使用 Starship 与 Ghostty',
+				updatedAt: 1000,
+			},
+		]
+		const titleLookup = new Map([
+			['/2026/10005-blog-giscus-comment', '迁移到 Giscus [评论]'],
+			['/2026/10003-terminal_better_macos', 'macOS 终端美化指南'],
+		])
+
+		expect(filterStudyNotes(notes, '', titleLookup)).toHaveLength(2)
+		expect(filterStudyNotes(notes, 'ghostty 终端', titleLookup).map(n => n.path)).toEqual(['/2026/10003-terminal_better_macos'])
+		expect(filterStudyNotes(notes, '迁移 giscus', titleLookup).map(n => n.path)).toEqual(['/2026/10005-blog-giscus-comment'])
+		expect(filterStudyNotes(notes, 'no-such-term', titleLookup)).toEqual([])
+
+		const empty = buildStudyNotebookMarkdown([])
+		expect(empty.count).toBe(0)
+		expect(empty.filename).toBe(STUDY_NOTEBOOK_FILENAME)
+		expect(empty.markdown).toContain('暂无可导出的学习笔记')
+
+		const nb = buildStudyNotebookMarkdown(notes, {
+			siteOrigin: 'https://blog.sakimu.com',
+			siteTitle: 'Sakimu <Blog>',
+			query: 'giscus',
+			titleLookup,
+		})
+		expect(nb.count).toBe(2)
+		expect(nb.truncated).toBe(false)
+		expect(nb.byteLength).toBeLessThanOrEqual(MAX_NOTEBOOK_EXPORT_BYTES)
+		expect(nb.markdown).toContain('# Sakimu &lt;Blog&gt; · 个人学习笔记本')
+		expect(nb.markdown).toContain('## 1. [迁移到 Giscus \\[评论\\]](https://blog.sakimu.com/2026/10005-blog-giscus-comment)')
+		expect(nb.markdown).toContain('> 核心要点：&lt;script&gt;xss&lt;/script&gt; &amp; \\`strict\\` \\| \\[ref\\]')
+		expect(nb.markdown).toContain('> 多行记录')
+		expect(nb.markdown).not.toContain('<script>')
+
+		// UTF-8 codepoint-safe clamping at small cap without producing U+FFFD
+		const hugeNotes = Array.from({ length: 40 }, (_, i) => ({
+			path: `/2026/post-${i}`,
+			title: `文章标题🚀-${i}`,
+			content: '中文笔记内容🚀'.repeat(40),
+			updatedAt: 5000 + i,
+		}))
+		const clamped = buildStudyNotebookMarkdown(hugeNotes, { maxBytes: 1024 })
+		expect(clamped.truncated).toBe(true)
+		expect(clamped.byteLength).toBeLessThanOrEqual(1024)
+		expect(clamped.markdown).not.toContain('\uFFFD')
 	})
 })

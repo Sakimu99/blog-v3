@@ -37,6 +37,7 @@ import {
 	writeReadingHistory,
 } from '~~/shared/utils/reading-history'
 import {
+	deleteReadingNote,
 	tryReadReadingNotes,
 	writeReadingNotes,
 } from '~~/shared/utils/reading-notes'
@@ -46,6 +47,11 @@ import {
 	buildReadingListMarkdown,
 	filterArchiveByReadingState,
 } from '~/utils/readingDigest'
+import {
+	buildStudyNotebookMarkdown,
+	filterStudyNotes,
+	MAX_NOTE_QUERY_CHARS,
+} from '~/utils/readingNotes'
 
 const appConfig = useAppConfig()
 useSeoMeta({
@@ -98,8 +104,12 @@ const showImportPanel = ref(false)
 const importDraft = ref('')
 const backupStatus = ref('')
 const digestStatus = ref('')
+const showNotebookPanel = ref(false)
+const notebookQuery = ref('')
+const notebookStatus = ref('')
 let backupTimer: ReturnType<typeof setTimeout> | undefined
 let digestTimer: ReturnType<typeof setTimeout> | undefined
+let notebookTimer: ReturnType<typeof setTimeout> | undefined
 const activeBlobUrls = new Set<string>()
 const activeBlobTimers = new Set<ReturnType<typeof setTimeout>>()
 
@@ -143,6 +153,25 @@ const bookmarkedPathSet = computed(() => new Set(bookmarks.value.map(item => ite
 const matchedBookmarkCount = computed(() =>
 	listSorted.value.filter(article => Boolean(article.path && bookmarkedPathSet.value.has(article.path))).length,
 )
+const articleTitleMap = computed(() => new Map(
+	listSorted.value
+		.filter(article => Boolean(article.path && article.title))
+		.map(article => [article.path!, article.title!]),
+))
+const notedPathSet = computed(() => new Set(
+	readingNotes.value
+		.filter(item => Boolean(item.content?.trim()))
+		.map(item => item.path),
+))
+const matchedNotedCount = computed(() =>
+	listSorted.value.filter(article => Boolean(article.path && notedPathSet.value.has(article.path))).length,
+)
+const filteredNotebookItems = computed(() =>
+	filterStudyNotes(readingNotes.value, notebookQuery.value, articleTitleMap.value).map(entry => ({
+		...entry,
+		resolvedTitle: articleTitleMap.value.get(entry.path) || entry.title || entry.path,
+	})),
+)
 
 const facets = computed(() => extractArchiveFacets(listSorted.value))
 
@@ -157,6 +186,7 @@ const listFiltered = computed(() => {
 		duration: durationFilter.value,
 		bookmarkedPaths: bookmarkedPathSet.value,
 		historyEntries: historyEntries.value,
+		notesEntries: readingNotes.value,
 	})
 })
 
@@ -270,6 +300,82 @@ function handleDownloadReadingList() {
 		activeBlobTimers.add(timer)
 	}
 	setDigestStatus(`已导出 ${result.filename}（${result.count} 篇）`)
+}
+
+function setNotebookStatus(message: string) {
+	notebookStatus.value = message
+	if (notebookTimer !== undefined)
+		clearTimeout(notebookTimer)
+	notebookTimer = setTimeout(() => {
+		notebookStatus.value = ''
+		notebookTimer = undefined
+	}, 4000)
+}
+
+function toggleNotebookPanel() {
+	showNotebookPanel.value = !showNotebookPanel.value
+}
+
+function handleDeleteNotebookEntry(path: string) {
+	const storage = getSafeLocalStorage()
+	const next = deleteReadingNote(readingNotes.value, path)
+	readingNotes.value = next.entries
+	const persisted = writeReadingNotes(next.entries, storage)
+	notesSessionFallback.value = !persisted
+	setNotebookStatus(
+		persisted
+			? '已删除该篇学习笔记'
+			: '已从当前会话删除该篇学习笔记（浏览器存储受限）',
+	)
+}
+
+async function handleCopyNotebook() {
+	const result = buildStudyNotebookMarkdown(filteredNotebookItems.value, {
+		siteOrigin: appConfig.url,
+		siteTitle: appConfig.title,
+		query: notebookQuery.value,
+		titleLookup: articleTitleMap.value,
+	})
+	const ok = await copyBackupText(result.markdown)
+	setNotebookStatus(
+		ok
+			? `已复制 Markdown 学习笔记本（${result.count} 篇）`
+			: '剪贴板不可用，请点击「导出笔记本 (.md)」直接下载文件',
+	)
+}
+
+function handleDownloadNotebook() {
+	if (typeof document === 'undefined' || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
+		setNotebookStatus('当前浏览器环境不支持本地文件下载')
+		return
+	}
+	const result = buildStudyNotebookMarkdown(filteredNotebookItems.value, {
+		siteOrigin: appConfig.url,
+		siteTitle: appConfig.title,
+		query: notebookQuery.value,
+		titleLookup: articleTitleMap.value,
+	})
+	const blob = new Blob([result.markdown], { type: 'text/markdown;charset=utf-8' })
+	const objectUrl = URL.createObjectURL(blob)
+	activeBlobUrls.add(objectUrl)
+	try {
+		const anchor = document.createElement('a')
+		anchor.href = objectUrl
+		anchor.download = result.filename
+		anchor.style.display = 'none'
+		document.body.appendChild(anchor)
+		anchor.click()
+		anchor.remove()
+	}
+	finally {
+		const timer = setTimeout(() => {
+			URL.revokeObjectURL(objectUrl)
+			activeBlobUrls.delete(objectUrl)
+			activeBlobTimers.delete(timer)
+		}, 1000)
+		activeBlobTimers.add(timer)
+	}
+	setNotebookStatus(`已导出 ${result.filename}（${result.count} 篇）`)
 }
 
 function handleClearHistory() {
@@ -437,6 +543,10 @@ onBeforeUnmount(() => {
 	if (digestTimer !== undefined) {
 		clearTimeout(digestTimer)
 		digestTimer = undefined
+	}
+	if (notebookTimer !== undefined) {
+		clearTimeout(notebookTimer)
+		notebookTimer = undefined
 	}
 	for (const timer of activeBlobTimers)
 		clearTimeout(timer)
@@ -646,6 +756,19 @@ function getArticleYear(article: ArticleProps) {
 					<Icon name="tabler:upload" aria-hidden="true" />
 					<span>导入恢复</span>
 				</button>
+				<button
+					type="button"
+					class="archive-pill"
+					:class="{ active: showNotebookPanel }"
+					data-notebook-toggle
+					:aria-expanded="showNotebookPanel"
+					aria-controls="archive-notebook-panel"
+					@click="toggleNotebookPanel"
+				>
+					<Icon name="tabler:notebook" aria-hidden="true" />
+					<span>学习笔记本</span>
+					<span class="archive-pill-count">{{ readingNotes.length }}</span>
+				</button>
 				<span
 					class="archive-backup-status"
 					role="status"
@@ -670,7 +793,8 @@ function getArticleYear(article: ArticleProps) {
 					:aria-pressed="readingState === item.id"
 					@click="readingState = item.id"
 				>
-					{{ item.label }}
+					<span>{{ item.label }}</span>
+					<span v-if="item.id === 'noted'" class="archive-pill-count">{{ matchedNotedCount }}</span>
 				</button>
 			</div>
 		</div>
@@ -763,6 +887,91 @@ function getArticleYear(article: ArticleProps) {
 				>
 					取消
 				</button>
+			</div>
+		</div>
+
+		<div
+			v-if="showNotebookPanel"
+			id="archive-notebook-panel"
+			class="archive-notebook-panel"
+			data-notebook-panel
+		>
+			<div class="archive-notebook-toolbar">
+				<label class="sr-only" for="archive-notebook-search">按文章标题或笔记内容检索学习笔记本</label>
+				<div class="archive-search-box archive-notebook-search-box">
+					<Icon name="tabler:search" class="archive-search-icon" aria-hidden="true" />
+					<input
+						id="archive-notebook-search"
+						v-model="notebookQuery"
+						type="search"
+						class="archive-search-input"
+						:maxlength="MAX_NOTE_QUERY_CHARS"
+						autocomplete="off"
+						spellcheck="false"
+						placeholder="按文章标题或笔记正文检索…"
+						data-notebook-search
+					>
+					<button
+						v-if="notebookQuery"
+						type="button"
+						class="archive-search-clear"
+						aria-label="清空笔记本检索关键词"
+						@click="notebookQuery = ''"
+					>
+						清空
+					</button>
+				</div>
+				<div class="archive-backup-panel-actions">
+					<button
+						type="button"
+						class="archive-pill"
+						data-notebook-copy
+						@click="handleCopyNotebook"
+					>
+						<Icon name="tabler:markdown" aria-hidden="true" />
+						<span>复制笔记本</span>
+					</button>
+					<button
+						type="button"
+						class="archive-pill"
+						data-notebook-download
+						@click="handleDownloadNotebook"
+					>
+						<Icon name="tabler:file-download" aria-hidden="true" />
+						<span>导出笔记本 (.md)</span>
+					</button>
+				</div>
+			</div>
+			<p class="archive-backup-status" role="status" aria-live="polite" data-notebook-status>
+				{{ notebookStatus }}
+			</p>
+			<p v-if="filteredNotebookItems.length === 0" class="archive-notebook-empty" data-notebook-empty>
+				{{ readingNotes.length === 0 ? '还没有保存任何文章学习笔记，可在任意文章页点击「笔记」按钮记录。' : '没有匹配当前关键词的学习笔记。' }}
+			</p>
+			<div v-else class="archive-notebook-list">
+				<article
+					v-for="note in filteredNotebookItems"
+					:key="note.path"
+					class="archive-notebook-card"
+					:data-notebook-item="note.path"
+				>
+					<div class="archive-notebook-card-head">
+						<UtilLink :to="note.path" class="archive-notebook-link">
+							{{ note.resolvedTitle }}
+						</UtilLink>
+						<button
+							type="button"
+							class="archive-history-clear"
+							:data-notebook-delete="note.path"
+							@click="handleDeleteNotebookEntry(note.path)"
+						>
+							删除笔记
+						</button>
+					</div>
+					<p class="archive-notebook-body">
+						{{ note.content }}
+					</p>
+				</article>
 			</div>
 		</div>
 
@@ -1151,6 +1360,85 @@ function getArticleYear(article: ArticleProps) {
 	flex-wrap: wrap;
 	align-items: center;
 	gap: 0.45rem;
+}
+
+.archive-notebook-panel {
+	display: flex;
+	flex-direction: column;
+	gap: 0.55rem;
+	min-width: 0;
+	padding: 0.75rem;
+	border: 1px dashed var(--c-border);
+	border-radius: 0.65rem;
+	background-color: var(--c-bg-1);
+}
+
+.archive-notebook-toolbar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.5rem;
+	min-width: 0;
+}
+
+.archive-notebook-search-box {
+	flex: 1 1 13rem;
+}
+
+.archive-notebook-empty {
+	margin: 0;
+	font-size: 0.8rem;
+	color: var(--c-text-3);
+}
+
+.archive-notebook-list {
+	display: flex;
+	flex-direction: column;
+	gap: 0.5rem;
+	min-width: 0;
+}
+
+.archive-notebook-card {
+	display: flex;
+	flex-direction: column;
+	gap: 0.35rem;
+	min-width: 0;
+	padding: 0.6rem 0.75rem;
+	border: 1px solid var(--c-border);
+	border-radius: 0.55rem;
+	background-color: var(--c-bg-soft);
+}
+
+.archive-notebook-card-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.4rem;
+	min-width: 0;
+}
+
+.archive-notebook-link {
+	min-width: 0;
+	font-size: 0.84rem;
+	font-weight: 600;
+	color: var(--c-text-1);
+	overflow-wrap: anywhere;
+	transition: color 0.2s;
+
+	&:hover {
+		color: var(--c-primary);
+	}
+}
+
+.archive-notebook-body {
+	margin: 0;
+	font-size: 0.8rem;
+	line-height: 1.55;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	color: var(--c-text-2);
 }
 
 .archive-empty {

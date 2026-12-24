@@ -6,7 +6,7 @@ import { estimateMinutesFromWords } from '~~/shared/utils/reading-meta'
 import { normalizeNotePath } from '~~/shared/utils/reading-notes'
 import { buildReadingNoteExcerpt } from './readingNotes'
 
-export type ArchiveReadingState = 'all' | 'bookmarked' | 'in-progress' | 'completed' | 'unread'
+export type ArchiveReadingState = 'all' | 'bookmarked' | 'in-progress' | 'completed' | 'unread' | 'noted'
 export type ArchiveDurationFilter = 'all' | 'quick' | 'deep'
 
 export const MAX_READING_LIST_EXPORT = 200
@@ -17,6 +17,7 @@ export const QUICK_READ_MAX_MINUTES = 5
 export const ARCHIVE_READING_STATE_OPTIONS: ReadonlyArray<{ readonly id: ArchiveReadingState, readonly label: string }> = [
 	{ id: 'all', label: '全部状态' },
 	{ id: 'bookmarked', label: '已收藏' },
+	{ id: 'noted', label: '有笔记' },
 	{ id: 'in-progress', label: '阅读中' },
 	{ id: 'completed', label: '已读完' },
 	{ id: 'unread', label: '未读' },
@@ -46,6 +47,7 @@ export interface ReadingStateFilterOptions {
 	duration?: ArchiveDurationFilter
 	bookmarkedPaths?: ReadonlySet<string>
 	historyEntries?: readonly ReadingHistoryEntry[]
+	notesEntries?: readonly ReadingNoteEntry[]
 }
 
 export interface ReadingListMarkdownOptions {
@@ -126,6 +128,14 @@ export function filterArchiveByReadingState<T extends ReadingDigestArticle>(
 
 	const bookmarked = options.bookmarkedPaths ?? new Set<string>()
 	const historyMap = buildHistoryProgressMap(options.historyEntries ?? [])
+	const notedPaths = new Set<string>()
+	if (state === 'noted') {
+		for (const entry of options.notesEntries ?? []) {
+			const normNotePath = normalizeNotePath(entry?.path)
+			if (normNotePath && typeof entry?.content === 'string' && entry.content.trim())
+				notedPaths.add(normNotePath)
+		}
+	}
 
 	return articles.filter((article) => {
 		const normPath = normalizeHistoryPath(article.path)
@@ -134,6 +144,10 @@ export function filterArchiveByReadingState<T extends ReadingDigestArticle>(
 			const progress = normPath ? historyMap.get(normPath) : undefined
 			if (state === 'bookmarked') {
 				if (!normPath || !bookmarked.has(normPath))
+					return false
+			}
+			else if (state === 'noted') {
+				if (!normPath || !notedPaths.has(normPath))
 					return false
 			}
 			else if (state === 'completed') {
