@@ -69,7 +69,7 @@ function createValidSiteFixture() {
 	writeFileSync(join(dir, '404.html'), '<!doctype html><html><head><meta name="robots" content="noindex, nofollow"></head><body><h1>404</h1></body></html>')
 	writeFileSync(
 		join(dir, '_headers'),
-		'/*\n  X-Content-Type-Options: nosniff\n/api/*\n  X-Robots-Tag: noindex, nofollow\n/api/search.json\n  Cache-Control: public, max-age=3600\n/preview\n  X-Robots-Tag: noindex, nofollow\n/preview/*\n  X-Robots-Tag: noindex, nofollow\n/404.html\n  X-Robots-Tag: noindex, nofollow\n  Cache-Control: no-store\n',
+		'/*\n  X-Content-Type-Options: nosniff\n/search-index.json\n  Content-Type: application/json; charset=utf-8\n  X-Robots-Tag: noindex, nofollow\n  Cache-Control: public, max-age=3600, stale-while-revalidate=86400\n/api/*\n  X-Robots-Tag: noindex, nofollow\n/api/search.json\n  Cache-Control: public, max-age=3600\n/preview\n  X-Robots-Tag: noindex, nofollow\n/preview/*\n  X-Robots-Tag: noindex, nofollow\n/404.html\n  X-Robots-Tag: noindex, nofollow\n  Cache-Control: no-store\n',
 	)
 	writeFileSync(
 		join(dir, 'atom.xml'),
@@ -102,6 +102,19 @@ function createValidSiteFixture() {
 	writeFileSync(
 		join(dir, 'api/search.json'),
 		JSON.stringify([{ id: '/2026/10001-hello-world', title: 'Hello', titles: [], level: 1, content: 'hi' }]),
+	)
+	writeFileSync(
+		join(dir, 'search-index.json'),
+		JSON.stringify([
+			{
+				path: '/2026/10001-hello-world',
+				title: 'Hello World',
+				description: 'Hello',
+				categories: ['随笔'],
+				tags: ['Nuxt'],
+				published: '2026-08-01',
+			},
+		]),
 	)
 	return dir
 }
@@ -246,6 +259,36 @@ describe('verify-generated invariants', () => {
 			expect(errors.some(e => e.includes('feed.json has unexpected version'))).toBe(true)
 			expect(errors.some(e => e.includes('feed.json leaked draft/hidden post 00001-example'))).toBe(true)
 			expect(errors.some(e => e.includes('feed.json embeds raw /assets/cover/ image'))).toBe(true)
+		}
+		finally {
+			rmSync(dir, { recursive: true, force: true })
+		}
+	})
+
+	it('catches invalid or draft-leaking search-index.json', () => {
+		const dir = createValidSiteFixture()
+		try {
+			writeFileSync(
+				join(dir, 'search-index.json'),
+				JSON.stringify([
+					{
+						path: '/2026/00001-example',
+						title: 'Draft Leak',
+						description: '',
+						categories: [],
+						tags: [],
+						published: '2026-08-01',
+					},
+					{
+						path: 'bad-path',
+						title: '',
+					},
+				]),
+			)
+
+			const errors = verifyGeneratedOutput(dir)
+			expect(errors.some(e => e.includes('search-index.json leaked draft/hidden post'))).toBe(true)
+			expect(errors.some(e => e.includes('search-index.json item missing required fields'))).toBe(true)
 		}
 		finally {
 			rmSync(dir, { recursive: true, force: true })

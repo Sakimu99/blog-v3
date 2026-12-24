@@ -15,7 +15,7 @@ const defaultPagesOrigin = 'https://blog-v3-ac6.pages.dev'
 const cleanupCron = '17 2 * * *'
 const originTimeoutMs = 10_000
 const immutableAssetPrefixes = ['/_nuxt/', '/fonts/', '/_ipx/', '/assets/']
-const cacheableFeedPaths = new Set(['/atom.xml', '/feed.json', '/zhilu.opml', '/sitemap.xml', '/llms.txt', '/robots.txt', '/api/search.json'])
+const cacheableFeedPaths = new Set(['/atom.xml', '/feed.json', '/zhilu.opml', '/sitemap.xml', '/llms.txt', '/robots.txt', '/api/search.json', '/search-index.json'])
 const forwardedRequestHeaders = ['If-Modified-Since', 'If-None-Match', 'Range', 'If-Range'] as const
 const maxForwardedHeaderLength = 512
 const trailingSlashPattern = /\/+$/
@@ -33,6 +33,7 @@ function hasMalformedPercentEncoding(pathname: string): boolean {
 function isNoIndexPath(pathname?: string): boolean {
 	return Boolean(pathname && (
 		pathname.startsWith('/api/')
+		|| pathname === '/search-index.json'
 		|| pathname === '/preview'
 		|| pathname.startsWith('/preview/')
 		|| pathname === '/404.html'

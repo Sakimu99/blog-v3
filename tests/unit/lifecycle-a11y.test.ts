@@ -164,5 +164,17 @@ describe('interactive component lifecycle & a11y contracts', () => {
 		expect(actionsSrc).toContain('onBeforeUnmount')
 		expect(actionsSrc).not.toContain('innerHTML')
 		expect(actionsSrc).not.toContain('v-html')
+
+		// CommandPalette.vue uses on-demand AbortController, dialog a11y, editable-target guard, unmount cleanup, and zero innerHTML/v-html
+		const paletteSrc = readFileSync('app/components/blog/CommandPalette.vue', 'utf8')
+		expect(paletteSrc).toContain('AbortController')
+		expect(paletteSrc).toContain('role="dialog"')
+		expect(paletteSrc).toContain('aria-modal="true"')
+		expect(paletteSrc).toContain('aria-live="polite"')
+		expect(paletteSrc).toContain('isEditableKeyboardTarget')
+		expect(paletteSrc).toContain('target.isConnected')
+		expect(paletteSrc).toContain('onBeforeUnmount')
+		expect(paletteSrc).not.toContain('innerHTML')
+		expect(paletteSrc).not.toContain('v-html')
 	})
 })

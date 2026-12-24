@@ -100,6 +100,7 @@ export default defineNuxtConfig({
 		'/atom.xml': { prerender: true, headers: { 'Content-Type': 'application/atom+xml; charset=utf-8' } },
 		'/favicon.ico': { redirect: { to: blogConfig.favicon } },
 		'/feed.json': { prerender: true, headers: { 'Content-Type': 'application/feed+json; charset=utf-8' } },
+		'/search-index.json': { prerender: true, headers: { 'Content-Type': 'application/json; charset=utf-8', 'X-Robots-Tag': 'noindex, nofollow' } },
 		'/zhilu.opml': { prerender: true, headers: { 'Content-Type': 'text/x-opml; charset=utf-8' } },
 	},
 

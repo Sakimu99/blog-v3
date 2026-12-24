@@ -2,6 +2,13 @@
 const appConfig = useAppConfig()
 const layoutStore = useLayoutStore()
 const searchStore = useSearchStore()
+const commandPaletteOpen = useState('command-palette-open', () => false)
+
+function openCommandPalette() {
+	if (layoutStore.state === 'sidebar')
+		layoutStore.close()
+	commandPaletteOpen.value = true
+}
 
 const { text } = useTextSelection()
 const debouncedSelection = refDebounced(text)
@@ -58,7 +65,20 @@ onBeforeUnmount(() => {
 		>
 			<Icon name="tabler:search" />
 			<span class="nav-text">{{ searchPreviewText }}</span>
-			<Key class="keycut" code="K" cmd prevent @press="layoutStore.toggle('search')" />
+		</button>
+
+		<button
+			type="button"
+			class="command-palette-btn sidebar-nav-item"
+			data-command-palette-trigger
+			aria-label="打开快捷命令面板 (Ctrl+K)"
+			aria-haspopup="dialog"
+			:aria-expanded="commandPaletteOpen ? 'true' : 'false'"
+			@click="openCommandPalette()"
+		>
+			<Icon name="tabler:command" />
+			<span class="nav-text">快捷跳转</span>
+			<kbd class="command-keycut">Ctrl+K</kbd>
 		</button>
 
 		<template v-for="(group, groupIndex) in appConfig.nav" :key="groupIndex">
@@ -207,6 +227,38 @@ onBeforeUnmount(() => {
 		outline-color: var(--c-primary);
 		color: var(--c-text-1);
 	}
+}
+
+.command-palette-btn {
+	box-sizing: border-box;
+	width: 100%;
+	min-width: 0;
+	margin: -0.35rem 0 0.75rem;
+	border: 1px solid var(--c-border);
+	background-color: var(--c-bg-soft);
+	font-size: 0.92em;
+	text-align: start;
+	color: var(--c-text-2);
+	cursor: pointer;
+	user-select: none;
+
+	&:hover,
+	&:focus-visible {
+		border-color: var(--c-primary);
+		color: var(--c-text-1);
+	}
+}
+
+.command-keycut {
+	flex-shrink: 0;
+	padding: 0.1rem 0.35rem;
+	border: 1px solid var(--c-border);
+	border-radius: 0.3rem;
+	background-color: var(--c-bg);
+	font-family: var(--font-monospace);
+	font-size: 0.72rem;
+	line-height: 1.3;
+	color: var(--c-text-2);
 }
 
 .sidebar-footer {

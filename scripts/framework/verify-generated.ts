@@ -63,6 +63,7 @@ const sampleHeaderPaths = [
 	'/sitemap.xml',
 	'/llms.txt',
 	'/robots.txt',
+	'/search-index.json',
 	'/api/search.json',
 	'/api/probes',
 	'/preview',
@@ -71,6 +72,7 @@ const sampleHeaderPaths = [
 ]
 
 const noindexHeaderPaths = new Set([
+	'/search-index.json',
 	'/api/search.json',
 	'/api/probes',
 	'/preview',
@@ -458,6 +460,47 @@ export function verifyGeneratedOutput(publicDir: string, options: VerifyOptions 
 		}
 		catch {
 			errors.push('api/search.json is not valid JSON')
+		}
+	}
+
+	const commandIndexPath = join(publicDir, 'search-index.json')
+	if (!existsSync(commandIndexPath)) {
+		errors.push('Missing prerendered search-index.json command search index')
+	}
+	else {
+		try {
+			const entries = JSON.parse(readFileSync(commandIndexPath, 'utf8')) as Array<{
+				path?: string
+				title?: string
+				description?: string
+				categories?: unknown
+				tags?: unknown
+				published?: string
+			}>
+			if (!Array.isArray(entries) || entries.length === 0) {
+				errors.push('search-index.json must be a non-empty array of public posts')
+			}
+			else {
+				for (const item of entries) {
+					if (
+						typeof item.path !== 'string'
+						|| !item.path.startsWith('/')
+						|| typeof item.title !== 'string'
+						|| !item.title
+						|| typeof item.description !== 'string'
+						|| !Array.isArray(item.categories)
+						|| !Array.isArray(item.tags)
+						|| typeof item.published !== 'string'
+					) {
+						errors.push(`search-index.json item missing required fields: ${item.path ?? 'unknown'}`)
+					}
+					if (typeof item.path === 'string' && (item.path.includes('00001-example') || item.path.includes('00002-featured-article-demo')))
+						errors.push(`search-index.json leaked draft/hidden post: ${item.path}`)
+				}
+			}
+		}
+		catch {
+			errors.push('search-index.json is not valid JSON')
 		}
 	}
 

@@ -17,6 +17,7 @@
 	</div>
 </div>
 <BlogPanel />
+<BlogCommandPalette />
 <div id="modals-host">
 	<BikariyaModals />
 </div>

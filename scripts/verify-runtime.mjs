@@ -342,7 +342,7 @@ async function main() {
 				const onPageError = err => pageErrors.push(String(err))
 				const onRequest = (req) => {
 					const u = req.url().toLowerCase()
-					if (u.includes('sqlite') || u.includes('sql_dump') || u.includes('/api/search.json'))
+					if (u.includes('sqlite') || u.includes('sql_dump') || u.includes('/api/search.json') || u.includes('/search-index.json'))
 						eagerSearchHits++
 				}
 				page.on('console', onConsole)
@@ -493,16 +493,16 @@ async function main() {
 			await context.close()
 		}
 
-		// 3.5 Path-specific _headers parity (/api/search.json, /preview, /404.html — exact single noindex & cache headers) + malformed %zz safety
-		for (const noIndexPath of ['/api/search.json', '/preview', '/404.html']) {
+		// 3.5 Path-specific _headers parity (/search-index.json, /api/search.json, /preview, /404.html — exact single noindex & cache headers) + malformed %zz safety
+		for (const noIndexPath of ['/search-index.json', '/api/search.json', '/preview', '/404.html']) {
 			const res = await fetch(`${origin}${noIndexPath}`)
 			const robots = res.headers.get('x-robots-tag')
 			if (robots !== 'noindex, nofollow')
 				failures.push(`_headers parity failed on ${noIndexPath}: X-Robots-Tag=${robots}`)
 			if (noIndexPath === '/404.html' && res.headers.get('cache-control') !== 'no-store')
 				failures.push(`_headers parity failed on /404.html: Cache-Control=${res.headers.get('cache-control')}`)
-			if (noIndexPath === '/api/search.json' && res.headers.get('cache-control') !== 'public, max-age=3600, stale-while-revalidate=86400')
-				failures.push(`_headers parity failed on /api/search.json: Cache-Control=${res.headers.get('cache-control')}`)
+			if ((noIndexPath === '/api/search.json' || noIndexPath === '/search-index.json') && res.headers.get('cache-control') !== 'public, max-age=3600, stale-while-revalidate=86400')
+				failures.push(`_headers parity failed on ${noIndexPath}: Cache-Control=${res.headers.get('cache-control')}`)
 		}
 		const malformedRes = await fetch(`${origin}/%zz`)
 		if (malformedRes.status !== 404)
@@ -524,6 +524,64 @@ async function main() {
 				if (feedDoc.version !== 'https://jsonfeed.org/version/1.1' || feedDoc.feed_url !== 'https://blog.sakimu.com/feed.json' || !validItems)
 					failures.push(`/feed.json schema invalid: version=${feedDoc.version} items=${feedDoc.items?.length}`)
 			}
+		}
+
+		// 3.7 Command Palette (Ctrl+K) on-demand /search-index.json, safe <mark> highlight, Enter SPA nav (0 sqlite WASM), cached reopen, Esc close & editable-target guard
+		{
+			const context = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+			await attachOfflineRoutes(context, origin)
+			const page = await context.newPage()
+			let cmdIndexHits = 0
+			let cmdWasmHits = 0
+			page.on('request', (req) => {
+				const u = req.url().toLowerCase()
+				if (u.includes('sqlite') || u.includes('sql_dump'))
+					cmdWasmHits++
+			})
+			page.on('response', (res) => {
+				if (res.url().startsWith(`${origin}/search-index.json`) && res.status() === 200)
+					cmdIndexHits++
+			})
+
+			await page.goto(`${origin}/`, { waitUntil: 'networkidle' })
+			if (cmdIndexHits !== 0)
+				failures.push(`CommandPalette eagerly fetched /search-index.json on initial load (${cmdIndexHits})`)
+
+			await page.keyboard.press('Control+k')
+			await page.waitForSelector('[role="dialog"][aria-modal="true"][aria-label="快捷命令面板"]', { timeout: 5000 })
+			await page.waitForSelector('#command-palette-list [role="option"]', { timeout: 5000 })
+			await page.fill('#command-palette-input', 'Giscus')
+			await page.waitForFunction(() => document.querySelectorAll('#command-palette-list [role="option"]').length === 1, undefined, { timeout: 5000 })
+			const markCount = await page.locator('#command-palette-list mark.command-palette-mark').count()
+			const cmdStatus = (await page.locator('.command-palette-status[role="status"][aria-live="polite"]').textContent())?.trim() || ''
+			if (markCount < 1 || !cmdStatus.includes('找到 1'))
+				failures.push(`CommandPalette highlight/status failed: marks=${markCount} status="${cmdStatus}"`)
+
+			await page.keyboard.press('Enter')
+			await page.waitForURL(`${origin}/2026/10005-blog-giscus-comment`, { timeout: 8000 })
+
+			// Reopen with Ctrl+K (cached, must not refetch) and close with Escape
+			await page.keyboard.press('Control+k')
+			await page.waitForSelector('[role="dialog"][aria-modal="true"][aria-label="快捷命令面板"]', { timeout: 5000 })
+			await page.keyboard.press('Escape')
+			await page.waitForTimeout(200)
+			const cmdOpenAfterEsc = await page.locator('[role="dialog"][aria-label="快捷命令面板"]').count()
+			if (cmdOpenAfterEsc !== 0)
+				failures.push('CommandPalette did not close on Escape')
+
+			// Editable input guard: Ctrl+K inside #archive-search must not hijack typing
+			await page.goto(`${origin}/archive`, { waitUntil: 'networkidle' })
+			await page.locator('#archive-search').focus()
+			await page.keyboard.press('Control+k')
+			await page.waitForTimeout(150)
+			if (await page.locator('[role="dialog"][aria-label="快捷命令面板"]').count() !== 0)
+				failures.push('CommandPalette hijacked Ctrl+K while focused in #archive-search input')
+
+			if (cmdIndexHits !== 1)
+				failures.push(`CommandPalette expected exactly 1 cached /search-index.json fetch, got ${cmdIndexHits}`)
+			if (cmdWasmHits > 0)
+				failures.push(`CommandPalette unexpectedly fetched sqlite/sql_dump (${cmdWasmHits})`)
+			await context.close()
 		}
 
 		// 4. Lightbox, ProsePre collapse/copy, Tabs, /servers a11y, /404 recovery, reduced-motion, @media print & full SPA nav

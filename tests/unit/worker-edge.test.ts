@@ -115,7 +115,13 @@ describe('worker origin proxy & caching', () => {
 		expect((getOriginFetchInit('/assets/bg/yuki-1280.webp', signal) as { cf?: { cacheEverything?: boolean } }).cf?.cacheEverything).toBe(true)
 		expect((getOriginFetchInit('/atom.xml', signal) as { cf?: { cacheEverything?: boolean } }).cf?.cacheEverything).toBe(true)
 		expect((getOriginFetchInit('/feed.json', signal) as { cf?: { cacheEverything?: boolean } }).cf?.cacheEverything).toBe(true)
+		expect((getOriginFetchInit('/search-index.json', signal) as { cf?: { cacheEverything?: boolean } }).cf?.cacheEverything).toBe(true)
 		expect((getOriginFetchInit('/sitemap.xml', signal) as { cf?: { cacheEverything?: boolean } }).cf?.cacheEverything).toBe(true)
+		const cmdIndexRes = createSecureResponse(new Response('[]', {
+			status: 200,
+			headers: { 'Content-Type': 'application/json; charset=utf-8' },
+		}), siteOrigin, pagesOrigin, '/search-index.json')
+		expect(cmdIndexRes.headers.get('X-Robots-Tag')).toBe('noindex, nofollow')
 		expect(getOriginFetchInit('/servers', signal).cache).toBe('no-store')
 		expect(getOriginFetchInit('/servers', signal).redirect).toBe('manual')
 		expect(getOriginFetchInit('/', signal).cache).toBeUndefined()
