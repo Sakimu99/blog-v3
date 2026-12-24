@@ -12,6 +12,8 @@ export interface ArchiveFilterCriteria {
 	category?: string
 	tag?: string
 	query?: string
+	bookmarkedOnly?: boolean
+	bookmarkedPaths?: ReadonlySet<string>
 }
 
 export interface ArchiveFacetCount {
@@ -94,6 +96,12 @@ export function filterArchiveArticles<T extends ArchiveFilterItem>(
 		: []
 
 	return articles.filter((article) => {
+		if (criteria.bookmarkedOnly) {
+			const articlePath = typeof article.path === 'string' ? article.path.trim() : ''
+			if (!articlePath || !criteria.bookmarkedPaths?.has(articlePath))
+				return false
+		}
+
 		if (targetCategory) {
 			const primary = normalizeArchiveToken(article.categories?.[0])
 			const hasCategory = primary === targetCategory

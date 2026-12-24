@@ -1,5 +1,13 @@
 <script setup lang="ts">
+import type { BookmarkEntry } from '~~/shared/utils/bookmarks'
 import type { ReaderFontSize } from '~~/shared/utils/reader-prefs'
+import {
+	getSafeLocalStorage,
+	isBookmarked,
+	readBookmarks,
+	toggleBookmark,
+	writeBookmarks,
+} from '~~/shared/utils/bookmarks'
 import {
 	buildCanonicalArticleUrl,
 	buildMarkdownCitation,
@@ -16,6 +24,8 @@ const props = defineProps<{
 
 const appConfig = useAppConfig()
 const fontSize = ref<ReaderFontSize>('normal')
+const bookmarks = useState<BookmarkEntry[]>('reader-bookmarks', () => [])
+const bookmarked = computed(() => isBookmarked(bookmarks.value, props.path))
 const statusMessage = ref('')
 let statusTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -89,10 +99,27 @@ function handlePrint() {
 		window.print()
 }
 
+function handleToggleBookmark() {
+	const storage = getSafeLocalStorage()
+	const latest = readBookmarks(storage)
+	const next = toggleBookmark(latest, {
+		path: props.path,
+		title: props.title,
+	})
+	bookmarks.value = next.entries
+	const persisted = writeBookmarks(next.entries, storage)
+	if (next.bookmarked)
+		showStatus(persisted ? '已加入本地收藏夹' : '已收藏（浏览器存储受限，仅本次会话有效）')
+	else
+		showStatus('已从本地收藏夹移除')
+}
+
 onMounted(() => {
-	const saved = readReaderFontSize(typeof window !== 'undefined' ? window.localStorage : null)
+	const storage = getSafeLocalStorage()
+	const saved = readReaderFontSize(storage)
 	fontSize.value = saved
 	applyFontSizeCss(saved)
+	bookmarks.value = readBookmarks(storage)
 })
 
 onBeforeUnmount(() => {
@@ -122,6 +149,17 @@ onBeforeUnmount(() => {
 	</div>
 
 	<div class="actions-group actions-share" role="group" aria-label="文章快捷操作">
+		<button
+			type="button"
+			class="action-btn"
+			:class="{ active: bookmarked }"
+			data-action-bookmark
+			:aria-pressed="bookmarked"
+			@click="handleToggleBookmark"
+		>
+			<Icon :name="bookmarked ? 'tabler:bookmark-filled' : 'tabler:bookmark'" aria-hidden="true" />
+			<span>{{ bookmarked ? '已收藏' : '收藏' }}</span>
+		</button>
 		<button
 			type="button"
 			class="action-btn"
@@ -217,7 +255,8 @@ onBeforeUnmount(() => {
 	}
 }
 
-.action-pill.active {
+.action-pill.active,
+.action-btn.active {
 	border-color: var(--c-primary);
 	background-color: var(--c-primary-soft);
 	font-weight: 600;

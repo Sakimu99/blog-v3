@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { BookmarkEntry } from '~~/shared/utils/bookmarks'
 import type { ArticleProps } from '~/types/article'
 import { groupBy } from 'es-toolkit/array'
 import { sumBy } from 'es-toolkit/math'
@@ -10,6 +11,7 @@ import {
 	MAX_ARCHIVE_QUERY_LENGTH,
 	parseArchiveQueryParams,
 } from '~~/shared/utils/archive-filter'
+import { getSafeLocalStorage, readBookmarks } from '~~/shared/utils/bookmarks'
 
 const appConfig = useAppConfig()
 useSeoMeta({
@@ -39,6 +41,13 @@ if (initialParams.category)
 	category.value = initialParams.category
 const selectedTag = ref<string | undefined>(initialParams.tag)
 const searchQuery = ref<string>(initialParams.query)
+const bookmarks = useState<BookmarkEntry[]>('reader-bookmarks', () => [])
+const bookmarkedOnly = ref(false)
+
+const bookmarkedPathSet = computed(() => new Set(bookmarks.value.map(item => item.path)))
+const matchedBookmarkCount = computed(() =>
+	listSorted.value.filter(article => Boolean(article.path && bookmarkedPathSet.value.has(article.path))).length,
+)
 
 const facets = computed(() => extractArchiveFacets(listSorted.value))
 
@@ -46,9 +55,13 @@ const listFiltered = computed(() => filterArchiveArticles(listSorted.value, {
 	category: category.value,
 	tag: selectedTag.value,
 	query: searchQuery.value,
+	bookmarkedOnly: bookmarkedOnly.value,
+	bookmarkedPaths: bookmarkedPathSet.value,
 }))
 
-const hasActiveFilters = computed(() => Boolean(category.value || selectedTag.value || searchQuery.value.trim()))
+const hasActiveFilters = computed(() =>
+	Boolean(category.value || selectedTag.value || searchQuery.value.trim() || bookmarkedOnly.value),
+)
 
 const statusText = computed(() => {
 	const total = listSorted.value.length
@@ -70,7 +83,12 @@ function resetFilters() {
 	category.value = undefined
 	selectedTag.value = undefined
 	searchQuery.value = ''
+	bookmarkedOnly.value = false
 }
+
+onMounted(() => {
+	bookmarks.value = readBookmarks(getSafeLocalStorage())
+})
 
 watch(
 	[category, selectedTag, searchQuery],
@@ -184,6 +202,18 @@ function getArticleYear(article: ArticleProps) {
 			</div>
 
 			<div class="archive-status-row">
+				<button
+					type="button"
+					class="archive-pill archive-bookmark-pill"
+					:class="{ active: bookmarkedOnly }"
+					data-archive-bookmarks
+					:aria-pressed="bookmarkedOnly"
+					@click="bookmarkedOnly = !bookmarkedOnly"
+				>
+					<Icon :name="bookmarkedOnly ? 'tabler:bookmark-filled' : 'tabler:bookmark'" aria-hidden="true" />
+					<span>仅看收藏</span>
+					<span class="archive-pill-count">{{ matchedBookmarkCount }}</span>
+				</button>
 				<p class="archive-filter-status" role="status" aria-live="polite">
 					{{ statusText }}
 				</p>

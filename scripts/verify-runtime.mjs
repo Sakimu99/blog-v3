@@ -778,6 +778,37 @@ async function main() {
 			const urlCopyStatus = (await page.locator('.article-actions [role="status"][aria-live="polite"]').textContent())?.trim() || ''
 			if (!urlCopyStatus.includes('文章链接'))
 				failures.push(`ArticleActions URL copy failed: status="${urlCopyStatus}"`)
+
+			// Local reading bookmarks E2E: bookmark article -> SPA nav to /archive (0 SQLite WASM) -> filter only bookmarked -> reset -> unbookmark
+			let bookmarkWasmHits = 0
+			const onBookmarkReq = (req) => {
+				const u = req.url().toLowerCase()
+				if (u.includes('sqlite') || u.includes('sql_dump'))
+					bookmarkWasmHits++
+			}
+			page.on('request', onBookmarkReq)
+			await page.click('.article-actions button[data-action-bookmark]')
+			const bmPressed = await page.locator('.article-actions button[data-action-bookmark]').getAttribute('aria-pressed')
+			const bmStored = await page.evaluate(() => localStorage.getItem('sakimu.reader.bookmarks') || '')
+			if (bmPressed !== 'true' || !bmStored.includes('/2026/10005-blog-giscus-comment'))
+				failures.push(`ArticleActions bookmark toggle failed: pressed=${bmPressed} stored=${bmStored}`)
+			await page.locator('aside#blog-sidebar a[href="/archive"]').first().click()
+			await page.waitForURL(`${origin}/archive`, { timeout: 8000 })
+			await page.waitForFunction(() => (document.querySelector('button[data-archive-bookmarks]')?.textContent || '').includes('1'), undefined, { timeout: 5000 })
+			await page.click('button[data-archive-bookmarks]')
+			await page.waitForFunction(() => document.querySelectorAll('.archive-list .article-item').length === 1, undefined, { timeout: 5000 })
+			const bmOnlyHref = await page.locator('.archive-list .article-item a[href]').first().getAttribute('href')
+			if (bmOnlyHref !== '/2026/10005-blog-giscus-comment')
+				failures.push(`/archive bookmarked-only filter expected 10005, got ${bmOnlyHref}`)
+			await page.click('.archive-reset-btn')
+			await page.waitForFunction(() => document.querySelectorAll('.archive-list .article-item').length >= 3, undefined, { timeout: 5000 })
+			await page.locator('a[href="/2026/10005-blog-giscus-comment"]').first().click()
+			await page.waitForURL(`${origin}/2026/10005-blog-giscus-comment`, { timeout: 8000 })
+			await page.click('.article-actions button[data-action-bookmark]')
+			const bmPressedAfter = await page.locator('.article-actions button[data-action-bookmark]').getAttribute('aria-pressed')
+			page.off('request', onBookmarkReq)
+			if (bmPressedAfter !== 'false' || bookmarkWasmHits > 0)
+				failures.push(`Bookmark unbookmark/WASM check failed: pressedAfter=${bmPressedAfter} wasmHits=${bookmarkWasmHits}`)
 			const headingCopyBtn = page.locator('article :is(h2, h3) button.heading-copy-btn[type="button"]').first()
 			const headingLabelBefore = await headingCopyBtn.getAttribute('aria-label')
 			await headingCopyBtn.click()
