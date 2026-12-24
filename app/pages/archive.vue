@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { BookmarkEntry } from '~~/shared/utils/bookmarks'
+import type { ReaderFontSize } from '~~/shared/utils/reader-prefs'
 import type { ReadingHistoryEntry } from '~~/shared/utils/reading-history'
 import type { ArticleProps } from '~/types/article'
 import { groupBy } from 'es-toolkit/array'
@@ -12,7 +13,18 @@ import {
 	MAX_ARCHIVE_QUERY_LENGTH,
 	parseArchiveQueryParams,
 } from '~~/shared/utils/archive-filter'
-import { getSafeLocalStorage, tryReadBookmarks } from '~~/shared/utils/bookmarks'
+import { getSafeLocalStorage, tryReadBookmarks, writeBookmarks } from '~~/shared/utils/bookmarks'
+import {
+	parseReaderBackup,
+	READER_BACKUP_FORMAT,
+	serializeReaderBackup,
+} from '~~/shared/utils/reader-backup'
+import {
+	getReaderFontSizeCssValue,
+	READER_FONT_SIZE_OPTIONS,
+	tryReadReaderFontSize,
+	writeReaderFontSize,
+} from '~~/shared/utils/reader-prefs'
 import {
 	formatReadingProgressLabel,
 	tryReadReadingHistory,
@@ -51,8 +63,27 @@ const bookmarks = useState<BookmarkEntry[]>('reader-bookmarks', () => [])
 const bookmarksSessionFallback = useState<boolean>('reader-bookmarks-session-fallback', () => false)
 const historyEntries = useState<ReadingHistoryEntry[]>('reader-history', () => [])
 const historySessionFallback = useState<boolean>('reader-history-session-fallback', () => false)
+const fontSize = useState<ReaderFontSize>('reader-font-size', () => 'normal')
+const fontSizeSessionFallback = useState<boolean>('reader-font-size-session-fallback', () => false)
 const historyStatus = ref('')
 const bookmarkedOnly = ref(false)
+const showImportPanel = ref(false)
+const importDraft = ref('')
+const backupStatus = ref('')
+let backupTimer: ReturnType<typeof setTimeout> | undefined
+
+const importPreview = computed(() => {
+	if (!importDraft.value.trim())
+		return null
+	return parseReaderBackup(importDraft.value)
+})
+
+const previewFontLabel = computed(() => {
+	const preview = importPreview.value
+	if (!preview?.ok)
+		return ''
+	return READER_FONT_SIZE_OPTIONS.find(opt => opt.id === preview.data.fontSize)?.label ?? '标准'
+})
 
 const recentHistoryItems = computed(() => {
 	const publicByPath = new Map(
@@ -119,6 +150,102 @@ function handleClearHistory() {
 	historyStatus.value = '已清空最近阅读记录'
 }
 
+function setBackupStatus(message: string) {
+	backupStatus.value = message
+	if (backupTimer !== undefined)
+		clearTimeout(backupTimer)
+	backupTimer = setTimeout(() => {
+		backupStatus.value = ''
+		backupTimer = undefined
+	}, 4000)
+}
+
+async function copyBackupText(text: string): Promise<boolean> {
+	if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+		try {
+			await navigator.clipboard.writeText(text)
+			return true
+		}
+		catch {
+			// 降级到隐藏 textarea 复制
+		}
+	}
+	if (typeof document === 'undefined')
+		return false
+	try {
+		const el = document.createElement('textarea')
+		el.value = text
+		el.setAttribute('readonly', '')
+		el.style.position = 'fixed'
+		el.style.opacity = '0'
+		document.body.appendChild(el)
+		el.select()
+		const ok = document.execCommand('copy')
+		el.remove()
+		return ok
+	}
+	catch {
+		return false
+	}
+}
+
+async function handleExportBackup() {
+	const json = serializeReaderBackup({
+		fontSize: fontSize.value,
+		bookmarks: bookmarks.value,
+		history: historyEntries.value,
+	})
+	const ok = await copyBackupText(json)
+	if (ok) {
+		setBackupStatus(`已复制阅读数据备份（收藏 ${bookmarks.value.length} 篇 · 历史 ${historyEntries.value.length} 条）`)
+	}
+	else {
+		importDraft.value = json
+		showImportPanel.value = true
+		setBackupStatus('剪贴板不可用，已将备份 JSON 填入下方文本框供手动复制')
+	}
+}
+
+function toggleImportPanel() {
+	showImportPanel.value = !showImportPanel.value
+}
+
+function closeImportPanel() {
+	showImportPanel.value = false
+	importDraft.value = ''
+}
+
+function handleApplyBackup() {
+	const parsed = parseReaderBackup(importDraft.value)
+	if (!parsed.ok) {
+		setBackupStatus(parsed.error)
+		return
+	}
+	const storage = getSafeLocalStorage()
+	bookmarks.value = parsed.data.bookmarks
+	historyEntries.value = parsed.data.history
+	fontSize.value = parsed.data.fontSize
+	if (typeof document !== 'undefined')
+		document.documentElement.style.setProperty('--article-font-size', getReaderFontSizeCssValue(parsed.data.fontSize))
+
+	const bmOk = writeBookmarks(parsed.data.bookmarks, storage)
+	const histOk = writeReadingHistory(parsed.data.history, storage)
+	const fontOk = writeReaderFontSize(parsed.data.fontSize, storage)
+	bookmarksSessionFallback.value = !bmOk
+	historySessionFallback.value = !histOk
+	fontSizeSessionFallback.value = !fontOk
+
+	const fontLabel = READER_FONT_SIZE_OPTIONS.find(opt => opt.id === parsed.data.fontSize)?.label ?? '标准'
+	const persistedAll = bmOk && histOk && fontOk
+	showImportPanel.value = false
+	importDraft.value = ''
+	setBackupStatus(
+		persistedAll
+			? `已恢复阅读数据：收藏 ${parsed.data.bookmarks.length} 篇 · 历史 ${parsed.data.history.length} 条 · 字号「${fontLabel}」`
+			: `已恢复到当前会话（浏览器存储受限）：收藏 ${parsed.data.bookmarks.length} 篇 · 历史 ${parsed.data.history.length} 条 · 字号「${fontLabel}」`,
+	)
+}
+
 onMounted(() => {
 	const storage = getSafeLocalStorage()
 	if (!bookmarksSessionFallback.value) {
@@ -134,6 +261,22 @@ onMounted(() => {
 			historyEntries.value = histResult.entries
 		else
 			historySessionFallback.value = true
+	}
+	if (!fontSizeSessionFallback.value) {
+		const fontResult = tryReadReaderFontSize(storage)
+		if (fontResult.ok)
+			fontSize.value = fontResult.size
+		else
+			fontSizeSessionFallback.value = true
+	}
+	if (typeof document !== 'undefined')
+		document.documentElement.style.setProperty('--article-font-size', getReaderFontSizeCssValue(fontSize.value))
+})
+
+onBeforeUnmount(() => {
+	if (backupTimer !== undefined) {
+		clearTimeout(backupTimer)
+		backupTimer = undefined
 	}
 })
 
@@ -307,6 +450,88 @@ function getArticleYear(article: ArticleProps) {
 					@click="resetFilters"
 				>
 					重置筛选
+				</button>
+			</div>
+		</div>
+
+		<div class="archive-backup-row" role="group" aria-label="本地阅读数据备份与恢复">
+			<span class="archive-filter-label">阅读数据</span>
+			<div class="archive-backup-actions">
+				<button
+					type="button"
+					class="archive-pill"
+					data-backup-export
+					@click="handleExportBackup"
+				>
+					<Icon name="tabler:download" aria-hidden="true" />
+					<span>导出阅读数据</span>
+				</button>
+				<button
+					type="button"
+					class="archive-pill"
+					:class="{ active: showImportPanel }"
+					data-backup-toggle
+					:aria-expanded="showImportPanel"
+					aria-controls="archive-backup-panel"
+					@click="toggleImportPanel"
+				>
+					<Icon name="tabler:upload" aria-hidden="true" />
+					<span>导入恢复</span>
+				</button>
+				<span
+					class="archive-backup-status"
+					role="status"
+					aria-live="polite"
+					data-backup-status
+				>
+					{{ backupStatus }}
+				</span>
+			</div>
+		</div>
+
+		<div
+			v-if="showImportPanel"
+			id="archive-backup-panel"
+			class="archive-backup-panel"
+			data-backup-panel
+		>
+			<label class="archive-backup-label" for="archive-backup-input">
+				粘贴阅读数据备份 JSON（格式：{{ READER_BACKUP_FORMAT }}，上限 64 KiB）
+			</label>
+			<textarea
+				id="archive-backup-input"
+				v-model="importDraft"
+				class="archive-backup-textarea"
+				rows="5"
+				spellcheck="false"
+				placeholder="{ &quot;format&quot;: &quot;blog-reader-backup-1&quot;, ... }"
+			/>
+			<div v-if="importPreview?.ok" class="archive-backup-preview" data-backup-preview>
+				将恢复：收藏 {{ importPreview.data.bookmarks.length }} 篇 · 阅读历史 {{ importPreview.data.history.length }} 条 · 字号「{{ previewFontLabel }}」
+				<span v-if="importPreview.droppedBookmarks > 0 || importPreview.droppedHistory > 0">
+					（已自动过滤 {{ importPreview.droppedBookmarks + importPreview.droppedHistory }} 条无效或超限记录）
+				</span>
+			</div>
+			<p v-else-if="importPreview && !importPreview.ok" class="archive-backup-error" role="alert" data-backup-error>
+				{{ importPreview.error }}
+			</p>
+			<div class="archive-backup-panel-actions">
+				<button
+					type="button"
+					class="archive-reset-btn"
+					data-backup-apply
+					:disabled="!importPreview?.ok"
+					@click="handleApplyBackup"
+				>
+					确认恢复
+				</button>
+				<button
+					type="button"
+					class="archive-pill"
+					data-backup-cancel
+					@click="closeImportPanel"
+				>
+					取消
 				</button>
 			</div>
 		</div>
@@ -611,6 +836,91 @@ function getArticleYear(article: ArticleProps) {
 	&:hover {
 		opacity: 0.85;
 	}
+
+	&:disabled {
+		opacity: 0.45;
+		cursor: not-allowed;
+	}
+}
+
+.archive-backup-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.45rem 0.65rem;
+	min-width: 0;
+}
+
+.archive-backup-actions {
+	display: flex;
+	flex: 1 1 auto;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.45rem;
+	min-width: 0;
+}
+
+.archive-backup-status {
+	font-size: 0.78rem;
+	color: var(--c-primary);
+	overflow-wrap: anywhere;
+}
+
+.archive-backup-panel {
+	display: flex;
+	flex-direction: column;
+	gap: 0.5rem;
+	min-width: 0;
+	padding: 0.75rem;
+	border: 1px dashed var(--c-border);
+	border-radius: 0.65rem;
+	background-color: var(--c-bg-1);
+}
+
+.archive-backup-label {
+	font-size: 0.78rem;
+	font-weight: 600;
+	color: var(--c-text-2);
+}
+
+.archive-backup-textarea {
+	width: 100%;
+	min-width: 0;
+	padding: 0.5rem 0.65rem;
+	border: 1px solid var(--c-border);
+	border-radius: 0.5rem;
+	background-color: var(--c-bg-soft);
+	font-family: var(--font-monospace);
+	font-size: 0.78rem;
+	line-height: 1.45;
+	color: var(--c-text-1);
+	resize: vertical;
+
+	&:focus {
+		border-color: var(--c-primary);
+		outline: none;
+	}
+}
+
+.archive-backup-preview {
+	font-size: 0.78rem;
+	font-weight: 600;
+	color: var(--c-primary);
+	overflow-wrap: anywhere;
+}
+
+.archive-backup-error {
+	margin: 0;
+	font-size: 0.78rem;
+	color: var(--c-danger, #C0392B);
+	overflow-wrap: anywhere;
+}
+
+.archive-backup-panel-actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.45rem;
 }
 
 .archive-empty {

@@ -42,15 +42,21 @@ export function getReaderFontSizeCssValue(size: ReaderFontSize): string {
 	return FONT_SIZE_MAP.get(size)?.cssValue ?? '1rem'
 }
 
-export function readReaderFontSize(storage?: Pick<Storage, 'getItem'> | null): ReaderFontSize {
+export function tryReadReaderFontSize(
+	storage?: Pick<Storage, 'getItem'> | null,
+): { ok: boolean, size: ReaderFontSize } {
 	if (!storage || typeof storage.getItem !== 'function')
-		return 'normal'
+		return { ok: false, size: 'normal' }
 	try {
-		return normalizeReaderFontSize(storage.getItem(READER_FONT_SIZE_KEY))
+		return { ok: true, size: normalizeReaderFontSize(storage.getItem(READER_FONT_SIZE_KEY)) }
 	}
 	catch {
-		return 'normal'
+		return { ok: false, size: 'normal' }
 	}
+}
+
+export function readReaderFontSize(storage?: Pick<Storage, 'getItem'> | null): ReaderFontSize {
+	return tryReadReaderFontSize(storage).size
 }
 
 export function writeReaderFontSize(

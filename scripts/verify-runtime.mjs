@@ -764,7 +764,6 @@ async function main() {
 			const savedFontPref = await page.evaluate(() => localStorage.getItem('sakimu.reader.fontSize'))
 			if (largePressed !== 'true' || fontCssVar !== '1.1rem' || savedFontPref !== 'large')
 				failures.push(`ArticleActions font-size toggle failed: pressed=${largePressed} var=${fontCssVar} saved=${savedFontPref}`)
-			await page.click('.article-actions button[data-reader-font="normal"]')
 
 			await page.click('.article-actions button[data-action-copy-md]')
 			await page.waitForTimeout(100)
@@ -779,7 +778,7 @@ async function main() {
 			if (!urlCopyStatus.includes('文章链接'))
 				failures.push(`ArticleActions URL copy failed: status="${urlCopyStatus}"`)
 
-			// Local reading bookmarks E2E: bookmark article -> SPA nav to /archive (0 SQLite WASM) -> filter only bookmarked -> reset -> unbookmark
+			// Local reading bookmarks + history + fontSize backup/restore E2E on /archive (0 SQLite WASM)
 			let bookmarkWasmHits = 0
 			const onBookmarkReq = (req) => {
 				const u = req.url().toLowerCase()
@@ -794,17 +793,54 @@ async function main() {
 				failures.push(`ArticleActions bookmark toggle failed: pressed=${bmPressed} stored=${bmStored}`)
 			await page.locator('aside#blog-sidebar a[href="/archive"]').first().click()
 			await page.waitForURL(`${origin}/archive`, { timeout: 8000 })
-			// Reading history resume strip E2E (recorded passively from article 10005 scroll -> visible on /archive -> clear)
+			// Reading history resume strip E2E (recorded passively from article 10005 scroll -> visible on /archive)
 			await page.locator('[data-archive-history]').waitFor({ state: 'visible', timeout: 5000 })
 			const histLinkHref = await page.locator('[data-archive-history] a.archive-history-link').first().getAttribute('href')
 			const histBadge = (await page.locator('[data-archive-history] .archive-history-badge').first().textContent())?.trim() || ''
 			if (histLinkHref !== '/2026/10005-blog-giscus-comment' || !histBadge.includes('已读'))
 				failures.push(`/archive reading history strip invalid: href=${histLinkHref} badge="${histBadge}"`)
+
+			// Export reader backup JSON -> clear local data -> paste & restore -> verify bookmarks, history & fontSize restored (0 SQLite WASM)
+			await page.click('[data-backup-export]')
+			await page.waitForTimeout(100)
+			const exportedBackupJson = await page.evaluate(() => navigator.clipboard.readText())
+			const backupExportStatus = (await page.locator('[data-backup-status]').textContent())?.trim() || ''
+			if (!exportedBackupJson.includes('"blog-reader-backup-1"') || !exportedBackupJson.includes('"large"') || !backupExportStatus.includes('已复制阅读数据备份'))
+				failures.push(`/archive backup export failed: status="${backupExportStatus}" json=${exportedBackupJson.slice(0, 120)}`)
+
 			await page.click('[data-archive-history-clear]')
 			await page.locator('[data-archive-history]').waitFor({ state: 'detached', timeout: 5000 })
 			const histClearStatus = (await page.locator('[data-archive-history-status]').textContent())?.trim() || ''
 			if (!histClearStatus.includes('已清空'))
 				failures.push(`/archive reading history clear status missing: "${histClearStatus}"`)
+
+			await page.evaluate(() => {
+				localStorage.removeItem('sakimu.reader.bookmarks')
+				localStorage.removeItem('sakimu.reader.history')
+				localStorage.setItem('sakimu.reader.fontSize', 'normal')
+				document.documentElement.style.setProperty('--article-font-size', '1rem')
+			})
+			await page.click('[data-backup-toggle]')
+			await page.locator('[data-backup-panel]').waitFor({ state: 'visible', timeout: 5000 })
+			await page.fill('#archive-backup-input', '{invalid')
+			await page.locator('[data-backup-error]').waitFor({ state: 'visible', timeout: 3000 })
+			await page.fill('#archive-backup-input', exportedBackupJson)
+			await page.locator('[data-backup-preview]').waitFor({ state: 'visible', timeout: 3000 })
+			const exportedObj = JSON.parse(exportedBackupJson)
+			const expectedHistCount = Array.isArray(exportedObj.history) ? exportedObj.history.length : 0
+			const previewTxt = (await page.locator('[data-backup-preview]').textContent())?.trim() || ''
+			if (expectedHistCount < 1 || !previewTxt.includes('收藏 1 篇') || !previewTxt.includes(`阅读历史 ${expectedHistCount} 条`) || !previewTxt.includes('偏大'))
+				failures.push(`/archive backup preview mismatch: "${previewTxt}" (expected history=${expectedHistCount})`)
+			await page.click('[data-backup-apply]')
+			await page.locator('[data-archive-history]').waitFor({ state: 'visible', timeout: 5000 })
+			const restoredFontPref = await page.evaluate(() => localStorage.getItem('sakimu.reader.fontSize'))
+			const restoredFontVar = await page.evaluate(() => document.documentElement.style.getPropertyValue('--article-font-size').trim())
+			const restoredStatus = (await page.locator('[data-backup-status]').textContent())?.trim() || ''
+			if (restoredFontPref !== 'large' || restoredFontVar !== '1.1rem' || !restoredStatus.includes('已恢复阅读数据'))
+				failures.push(`/archive backup restore failed: font=${restoredFontPref} var=${restoredFontVar} status="${restoredStatus}"`)
+
+			await page.click('[data-archive-history-clear]')
+			await page.locator('[data-archive-history]').waitFor({ state: 'detached', timeout: 5000 })
 
 			await page.waitForFunction(() => (document.querySelector('button[data-archive-bookmarks]')?.textContent || '').includes('1'), undefined, { timeout: 5000 })
 			await page.click('button[data-archive-bookmarks]')
@@ -816,6 +852,10 @@ async function main() {
 			await page.waitForFunction(() => document.querySelectorAll('.archive-list .article-item').length >= 3, undefined, { timeout: 5000 })
 			await page.locator('a[href="/2026/10005-blog-giscus-comment"]').first().click()
 			await page.waitForURL(`${origin}/2026/10005-blog-giscus-comment`, { timeout: 8000 })
+			const largeAfterRestore = await page.locator('.article-actions button[data-reader-font="large"]').getAttribute('aria-pressed')
+			if (largeAfterRestore !== 'true')
+				failures.push(`Restored fontSize=large did not reflect on article page: pressed=${largeAfterRestore}`)
+			await page.click('.article-actions button[data-reader-font="normal"]')
 			await page.click('.article-actions button[data-action-bookmark]')
 			const bmPressedAfter = await page.locator('.article-actions button[data-action-bookmark]').getAttribute('aria-pressed')
 			page.off('request', onBookmarkReq)

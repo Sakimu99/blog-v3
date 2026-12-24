@@ -14,7 +14,7 @@ import {
 	buildMarkdownCitation,
 	getReaderFontSizeCssValue,
 	READER_FONT_SIZE_OPTIONS,
-	readReaderFontSize,
+	tryReadReaderFontSize,
 	writeReaderFontSize,
 } from '~~/shared/utils/reader-prefs'
 import {
@@ -29,7 +29,8 @@ const props = defineProps<{
 }>()
 
 const appConfig = useAppConfig()
-const fontSize = ref<ReaderFontSize>('normal')
+const fontSize = useState<ReaderFontSize>('reader-font-size', () => 'normal')
+const fontSizeSessionFallback = useState<boolean>('reader-font-size-session-fallback', () => false)
 const bookmarks = useState<BookmarkEntry[]>('reader-bookmarks', () => [])
 const bookmarksSessionFallback = useState<boolean>('reader-bookmarks-session-fallback', () => false)
 const historyEntries = useState<ReadingHistoryEntry[]>('reader-history', () => [])
@@ -60,7 +61,8 @@ function showStatus(msg: string) {
 function selectFontSize(size: ReaderFontSize) {
 	fontSize.value = size
 	applyFontSizeCss(size)
-	writeReaderFontSize(size, typeof window !== 'undefined' ? window.localStorage : null)
+	const persisted = writeReaderFontSize(size, getSafeLocalStorage())
+	fontSizeSessionFallback.value = !persisted
 	const label = READER_FONT_SIZE_OPTIONS.find(opt => opt.id === size)?.label ?? '标准'
 	showStatus(`正文字号已切换为${label}`)
 }
@@ -185,9 +187,14 @@ function onHistoryScroll() {
 
 onMounted(() => {
 	const storage = getSafeLocalStorage()
-	const saved = readReaderFontSize(storage)
-	fontSize.value = saved
-	applyFontSizeCss(saved)
+	if (!fontSizeSessionFallback.value) {
+		const fontResult = tryReadReaderFontSize(storage)
+		if (fontResult.ok)
+			fontSize.value = fontResult.size
+		else
+			fontSizeSessionFallback.value = true
+	}
+	applyFontSizeCss(fontSize.value)
 	if (!bookmarksSessionFallback.value) {
 		const readResult = tryReadBookmarks(storage)
 		if (readResult.ok)
