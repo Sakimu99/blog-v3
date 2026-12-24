@@ -897,6 +897,24 @@ async function main() {
 			const bmOnlyHref = await page.locator('.archive-list .article-item a[href]').first().getAttribute('href')
 			if (bmOnlyHref !== '/2026/10005-blog-giscus-comment')
 				failures.push(`/archive bookmarked-only filter expected 10005, got ${bmOnlyHref}`)
+
+			// Reading state + duration filter pills + Markdown reading-list copy & .md download (0 SQLite WASM)
+			await page.click('button[data-archive-reading-state="unread"]')
+			await page.waitForFunction(() => document.querySelectorAll('.archive-list .article-item').length >= 1, undefined, { timeout: 5000 })
+			await page.click('button[data-archive-reading-state="all"]')
+			await page.click('button[data-archive-duration="quick"]')
+			const quickPressed = await page.locator('button[data-archive-duration="quick"]').getAttribute('aria-pressed')
+			await page.click('button[data-archive-duration="all"]')
+			await page.click('button[data-reading-list-copy]')
+			await page.waitForTimeout(100)
+			const digestClip = await page.evaluate(() => navigator.clipboard.readText())
+			const digestCopyStatus = (await page.locator('[data-reading-list-status]').textContent())?.trim() || ''
+			await page.click('button[data-reading-list-download]')
+			const digestDlStatus = (await page.locator('[data-reading-list-status]').textContent())?.trim() || ''
+			if (quickPressed !== 'true' || !digestClip.includes('个人阅读清单') || !digestCopyStatus.includes('已复制 Markdown 阅读清单') || !digestDlStatus.includes('sakimu-reading-list.md'))
+				failures.push(`/archive reading-state/duration/digest export failed: quick=${quickPressed} copyStatus="${digestCopyStatus}" dlStatus="${digestDlStatus}"`)
+
+			await page.click('button[data-archive-bookmarks]')
 			await page.click('.archive-reset-btn')
 			await page.waitForFunction(() => document.querySelectorAll('.archive-list .article-item').length >= 3, undefined, { timeout: 5000 })
 			await page.locator('a[href="/2026/10005-blog-giscus-comment"]').first().click()
@@ -941,6 +959,16 @@ async function main() {
 			const wrapAfter = await wrapBtn.getAttribute('aria-pressed')
 			if (wrapBefore !== 'false' || wrapAfter !== 'true')
 				failures.push(`ProsePre wrap aria-pressed toggle failed: before=${wrapBefore} after=${wrapAfter}`)
+
+			const lineNumBtn = page.locator('.z-codeblock .operations button[data-action-line-numbers]').first()
+			const lineNumBefore = await lineNumBtn.getAttribute('aria-pressed')
+			await lineNumBtn.click()
+			const lineNumAfter = await lineNumBtn.getAttribute('aria-pressed')
+			const preAttrAfter = await page.locator('.z-codeblock pre.shiki').first().getAttribute('data-line-numbers')
+			await lineNumBtn.click()
+			const lineNumRestored = await lineNumBtn.getAttribute('aria-pressed')
+			if (lineNumBefore !== 'true' || lineNumAfter !== 'false' || preAttrAfter !== 'off' || lineNumRestored !== 'true')
+				failures.push(`ProsePre line-numbers toggle failed: before=${lineNumBefore} after=${lineNumAfter} attr=${preAttrAfter} restored=${lineNumRestored}`)
 
 			const copyBtn = page.locator('.z-codeblock .operations button[aria-live="polite"]').first()
 			const copyLabelBefore = await copyBtn.getAttribute('aria-label')

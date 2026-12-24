@@ -3,6 +3,7 @@ import type { BookmarkEntry } from '~~/shared/utils/bookmarks'
 import type { ReaderFontSize, ReaderLineHeight } from '~~/shared/utils/reader-prefs'
 import type { ReadingHistoryEntry } from '~~/shared/utils/reading-history'
 import type { ArticleProps } from '~/types/article'
+import type { ArchiveDurationFilter, ArchiveReadingState } from '~/utils/readingDigest'
 import { groupBy } from 'es-toolkit/array'
 import { sumBy } from 'es-toolkit/math'
 import { mapValues } from 'es-toolkit/object'
@@ -34,6 +35,12 @@ import {
 	tryReadReadingHistory,
 	writeReadingHistory,
 } from '~~/shared/utils/reading-history'
+import {
+	ARCHIVE_DURATION_OPTIONS,
+	ARCHIVE_READING_STATE_OPTIONS,
+	buildReadingListMarkdown,
+	filterArchiveByReadingState,
+} from '~/utils/readingDigest'
 
 const appConfig = useAppConfig()
 useSeoMeta({
@@ -72,11 +79,22 @@ const fontSizeSessionFallback = useState<boolean>('reader-font-size-session-fall
 const lineHeight = useState<ReaderLineHeight>('reader-line-height', () => 'normal')
 const lineHeightSessionFallback = useState<boolean>('reader-line-height-session-fallback', () => false)
 const historyStatus = ref('')
-const bookmarkedOnly = ref(false)
+const readingState = ref<ArchiveReadingState>('all')
+const durationFilter = ref<ArchiveDurationFilter>('all')
+const bookmarkedOnly = computed({
+	get: () => readingState.value === 'bookmarked',
+	set: (val: boolean) => {
+		readingState.value = val ? 'bookmarked' : 'all'
+	},
+})
 const showImportPanel = ref(false)
 const importDraft = ref('')
 const backupStatus = ref('')
+const digestStatus = ref('')
 let backupTimer: ReturnType<typeof setTimeout> | undefined
+let digestTimer: ReturnType<typeof setTimeout> | undefined
+const activeBlobUrls = new Set<string>()
+const activeBlobTimers = new Set<ReturnType<typeof setTimeout>>()
 
 const importPreview = computed(() => {
 	if (!importDraft.value.trim())
@@ -121,16 +139,28 @@ const matchedBookmarkCount = computed(() =>
 
 const facets = computed(() => extractArchiveFacets(listSorted.value))
 
-const listFiltered = computed(() => filterArchiveArticles(listSorted.value, {
-	category: category.value,
-	tag: selectedTag.value,
-	query: searchQuery.value,
-	bookmarkedOnly: bookmarkedOnly.value,
-	bookmarkedPaths: bookmarkedPathSet.value,
-}))
+const listFiltered = computed(() => {
+	const base = filterArchiveArticles(listSorted.value, {
+		category: category.value,
+		tag: selectedTag.value,
+		query: searchQuery.value,
+	})
+	return filterArchiveByReadingState(base, {
+		readingState: readingState.value,
+		duration: durationFilter.value,
+		bookmarkedPaths: bookmarkedPathSet.value,
+		historyEntries: historyEntries.value,
+	})
+})
 
 const hasActiveFilters = computed(() =>
-	Boolean(category.value || selectedTag.value || searchQuery.value.trim() || bookmarkedOnly.value),
+	Boolean(
+		category.value
+		|| selectedTag.value
+		|| searchQuery.value.trim()
+		|| readingState.value !== 'all'
+		|| durationFilter.value !== 'all',
+	),
 )
 
 const statusText = computed(() => {
@@ -153,7 +183,85 @@ function resetFilters() {
 	category.value = undefined
 	selectedTag.value = undefined
 	searchQuery.value = ''
-	bookmarkedOnly.value = false
+	readingState.value = 'all'
+	durationFilter.value = 'all'
+}
+
+function setDigestStatus(message: string) {
+	digestStatus.value = message
+	if (digestTimer !== undefined)
+		clearTimeout(digestTimer)
+	digestTimer = setTimeout(() => {
+		digestStatus.value = ''
+		digestTimer = undefined
+	}, 4000)
+}
+
+function buildCurrentReadingList() {
+	const parts: string[] = []
+	if (readingState.value !== 'all') {
+		const label = ARCHIVE_READING_STATE_OPTIONS.find(o => o.id === readingState.value)?.label
+		if (label)
+			parts.push(`状态:${label}`)
+	}
+	if (durationFilter.value !== 'all') {
+		const label = ARCHIVE_DURATION_OPTIONS.find(o => o.id === durationFilter.value)?.label
+		if (label)
+			parts.push(`时长:${label}`)
+	}
+	if (category.value)
+		parts.push(`分类:${category.value}`)
+	if (selectedTag.value)
+		parts.push(`标签:#${selectedTag.value}`)
+	if (searchQuery.value.trim())
+		parts.push(`关键词:${searchQuery.value.trim()}`)
+
+	return buildReadingListMarkdown(listFiltered.value, {
+		siteOrigin: appConfig.url,
+		siteTitle: appConfig.title,
+		filterSummary: parts.join(' · ') || '全部文章',
+		bookmarkedPaths: bookmarkedPathSet.value,
+		historyEntries: historyEntries.value,
+	})
+}
+
+async function handleCopyReadingList() {
+	const result = buildCurrentReadingList()
+	const ok = await copyBackupText(result.markdown)
+	setDigestStatus(
+		ok
+			? `已复制 Markdown 阅读清单（${result.count} 篇）`
+			: '剪贴板不可用，请点击「导出清单 (.md)」直接下载文件',
+	)
+}
+
+function handleDownloadReadingList() {
+	if (typeof document === 'undefined' || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
+		setDigestStatus('当前浏览器环境不支持本地文件下载')
+		return
+	}
+	const result = buildCurrentReadingList()
+	const blob = new Blob([result.markdown], { type: 'text/markdown;charset=utf-8' })
+	const objectUrl = URL.createObjectURL(blob)
+	activeBlobUrls.add(objectUrl)
+	try {
+		const anchor = document.createElement('a')
+		anchor.href = objectUrl
+		anchor.download = result.filename
+		anchor.style.display = 'none'
+		document.body.appendChild(anchor)
+		anchor.click()
+		anchor.remove()
+	}
+	finally {
+		const timer = setTimeout(() => {
+			URL.revokeObjectURL(objectUrl)
+			activeBlobUrls.delete(objectUrl)
+			activeBlobTimers.delete(timer)
+		}, 1000)
+		activeBlobTimers.add(timer)
+	}
+	setDigestStatus(`已导出 ${result.filename}（${result.count} 篇）`)
 }
 
 function handleClearHistory() {
@@ -307,6 +415,18 @@ onBeforeUnmount(() => {
 		clearTimeout(backupTimer)
 		backupTimer = undefined
 	}
+	if (digestTimer !== undefined) {
+		clearTimeout(digestTimer)
+		digestTimer = undefined
+	}
+	for (const timer of activeBlobTimers)
+		clearTimeout(timer)
+	activeBlobTimers.clear()
+	if (typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+		for (const url of activeBlobUrls)
+			URL.revokeObjectURL(url)
+	}
+	activeBlobUrls.clear()
 })
 
 watch(
@@ -514,6 +634,68 @@ function getArticleYear(article: ArticleProps) {
 					data-backup-status
 				>
 					{{ backupStatus }}
+				</span>
+			</div>
+		</div>
+
+		<div class="archive-filter-group">
+			<span class="archive-filter-label">阅读状态</span>
+			<div class="archive-filter-pills" role="group" aria-label="按阅读状态筛选">
+				<button
+					v-for="item in ARCHIVE_READING_STATE_OPTIONS"
+					:key="item.id"
+					type="button"
+					class="archive-pill"
+					:class="{ active: readingState === item.id }"
+					:data-archive-reading-state="item.id"
+					:aria-pressed="readingState === item.id"
+					@click="readingState = item.id"
+				>
+					{{ item.label }}
+				</button>
+			</div>
+		</div>
+
+		<div class="archive-filter-group">
+			<span class="archive-filter-label">阅读时长</span>
+			<div class="archive-filter-pills" role="group" aria-label="按阅读时长筛选">
+				<button
+					v-for="item in ARCHIVE_DURATION_OPTIONS"
+					:key="item.id"
+					type="button"
+					class="archive-pill"
+					:class="{ active: durationFilter === item.id }"
+					:data-archive-duration="item.id"
+					:aria-pressed="durationFilter === item.id"
+					@click="durationFilter = item.id"
+				>
+					{{ item.label }}
+				</button>
+				<button
+					type="button"
+					class="archive-pill"
+					data-reading-list-copy
+					@click="handleCopyReadingList"
+				>
+					<Icon name="tabler:markdown" aria-hidden="true" />
+					<span>复制 Markdown</span>
+				</button>
+				<button
+					type="button"
+					class="archive-pill"
+					data-reading-list-download
+					@click="handleDownloadReadingList"
+				>
+					<Icon name="tabler:file-download" aria-hidden="true" />
+					<span>导出清单 (.md)</span>
+				</button>
+				<span
+					class="archive-backup-status"
+					role="status"
+					aria-live="polite"
+					data-reading-list-status
+				>
+					{{ digestStatus }}
 				</span>
 			</div>
 		</div>

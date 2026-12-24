@@ -36,6 +36,7 @@ const [isCollapsed, toggleCollapsed] = useToggle(collapsible.value)
 
 const icon = computed(() => meta.value.icon || getFileIcon(props.filename) || getLangIcon(props.language))
 const isWrap = ref(Boolean(meta.value.wrap))
+const showLineNumbers = ref(true)
 const byteSize = computed(() => formatBytes(new TextEncoder().encode(props.code).length))
 
 const codeblock = useTemplateRef('codeblock')
@@ -124,6 +125,15 @@ onMounted(async () => {
 			</button>
 			<button
 				type="button"
+				data-action-line-numbers
+				:aria-pressed="showLineNumbers"
+				:aria-label="showLineNumbers ? '隐藏代码行号' : '显示代码行号'"
+				@click="showLineNumbers = !showLineNumbers"
+			>
+				{{ showLineNumbers ? '隐藏行号' : '显示行号' }}
+			</button>
+			<button
+				type="button"
 				aria-live="polite"
 				:aria-label="copied ? '已复制代码' : '复制代码'"
 				@click="copy()"
@@ -137,7 +147,8 @@ onMounted(async () => {
 	<pre
 		ref="codeblock"
 		class="shiki scrollcheck-x"
-		:class="[props.class, { wrap: isWrap }]"
+		:class="[props.class, { 'wrap': isWrap, 'hide-line-numbers': !showLineNumbers }]"
+		:data-line-numbers="showLineNumbers ? 'on' : 'off'"
 		v-html="rawHtml"
 	/>
 
@@ -244,6 +255,14 @@ pre {
 
 	&.wrap {
 		white-space: pre-wrap;
+	}
+
+	&.hide-line-numbers {
+		--start-offset: 1rem;
+
+		:deep(.line::before) {
+			display: none;
+		}
 	}
 }
 
