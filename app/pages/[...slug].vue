@@ -2,6 +2,7 @@
 import { hasKatexContent, isContentHidden } from '~~/shared/utils/content'
 import { resolveShareImageUrl } from '~~/shared/utils/share-image'
 import { toInstantString } from '~~/shared/utils/time'
+import { resolveArticleReadingMinutes } from '~/utils/readingDigest'
 
 const route = useRoute()
 
@@ -34,6 +35,9 @@ finally {
 }
 
 const excerpt = computed(() => post.value?.description || '')
+const articleReadingMinutes = computed(() =>
+	post.value ? resolveArticleReadingMinutes(post.value) : 0,
+)
 
 function setTocAndMeta() {
 	toc.value = post.value?.body.toc
@@ -125,7 +129,7 @@ if (import.meta.dev) {
 
 <template>
 <template v-if="post">
-	<PostReadingProgress />
+	<PostReadingProgress :reading-minutes="articleReadingMinutes" />
 	<div class="post-reading reading-card">
 		<PostHeader v-bind="post" />
 		<PostArticleActions :title="post.title" :path="post.path" :date="post.date" :author="post.author" />

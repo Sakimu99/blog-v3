@@ -41,6 +41,7 @@ import {
 	tryReadReadingNotes,
 	writeReadingNotes,
 } from '~~/shared/utils/reading-notes'
+import { computeArchiveInsights } from '~/utils/archiveInsights'
 import {
 	ARCHIVE_DURATION_OPTIONS,
 	ARCHIVE_READING_STATE_OPTIONS,
@@ -105,6 +106,7 @@ const importDraft = ref('')
 const backupStatus = ref('')
 const digestStatus = ref('')
 const showNotebookPanel = ref(false)
+const showInsightsPanel = ref(false)
 const notebookQuery = ref('')
 const notebookStatus = ref('')
 let backupTimer: ReturnType<typeof setTimeout> | undefined
@@ -189,6 +191,12 @@ const listFiltered = computed(() => {
 		notesEntries: readingNotes.value,
 	})
 })
+
+const archiveInsights = computed(() => computeArchiveInsights(listFiltered.value, {
+	bookmarks: bookmarks.value,
+	readingHistory: historyEntries.value,
+	notesEntries: readingNotes.value,
+}))
 
 const hasActiveFilters = computed(() =>
 	Boolean(
@@ -314,6 +322,10 @@ function setNotebookStatus(message: string) {
 
 function toggleNotebookPanel() {
 	showNotebookPanel.value = !showNotebookPanel.value
+}
+
+function toggleInsightsPanel() {
+	showInsightsPanel.value = !showInsightsPanel.value
 }
 
 function handleDeleteNotebookEntry(path: string) {
@@ -769,6 +781,19 @@ function getArticleYear(article: ArticleProps) {
 					<span>学习笔记本</span>
 					<span class="archive-pill-count">{{ readingNotes.length }}</span>
 				</button>
+				<button
+					type="button"
+					class="archive-pill"
+					:class="{ active: showInsightsPanel }"
+					data-insights-toggle
+					:aria-expanded="showInsightsPanel"
+					aria-controls="archive-insights-panel"
+					@click="toggleInsightsPanel"
+				>
+					<Icon name="tabler:chart-bar" aria-hidden="true" />
+					<span>归档洞察</span>
+					<span class="archive-pill-count">{{ archiveInsights.completionPct }}%</span>
+				</button>
 				<span
 					class="archive-backup-status"
 					role="status"
@@ -1026,6 +1051,117 @@ function getArticleYear(article: ArticleProps) {
 					<span>#{{ item.name }}</span>
 					<span class="archive-pill-count">{{ item.count }}</span>
 				</button>
+			</div>
+		</div>
+	</section>
+
+	<section
+		v-if="showInsightsPanel"
+		id="archive-insights-panel"
+		class="archive-insights-panel reading-surface-soft"
+		data-insights-panel
+		aria-label="归档与阅读洞察"
+	>
+		<div class="archive-insights-head">
+			<div class="archive-insights-title-wrap">
+				<Icon name="tabler:chart-bar" aria-hidden="true" />
+				<h2 class="archive-insights-title">
+					归档与阅读洞察
+				</h2>
+				<span class="archive-insights-scope">
+					{{ hasActiveFilters ? `当前筛选 · ${archiveInsights.totalArticles} 篇` : `全站统计 · ${archiveInsights.totalArticles} 篇` }}
+				</span>
+			</div>
+			<button
+				type="button"
+				class="archive-history-clear archive-insights-close"
+				data-insights-close
+				@click="showInsightsPanel = false"
+			>
+				收起
+			</button>
+		</div>
+
+		<div class="archive-insights-kpis">
+			<div class="archive-insights-kpi">
+				<span class="archive-insights-kpi-label">文章与篇幅</span>
+				<strong class="archive-insights-kpi-value">{{ archiveInsights.totalArticles }} 篇</strong>
+				<span class="archive-insights-kpi-sub">共 {{ archiveInsights.totalMinutes }} 分钟 · 均长 {{ archiveInsights.avgMinutes }} 分钟</span>
+			</div>
+			<div class="archive-insights-kpi">
+				<span class="archive-insights-kpi-label">阅读完成度</span>
+				<strong class="archive-insights-kpi-value" data-insights-completion>{{ archiveInsights.completionPct }}%</strong>
+				<span class="archive-insights-kpi-sub">已读完 {{ archiveInsights.finishedCount }} · 阅读中 {{ archiveInsights.readingCount }} · 未读 {{ archiveInsights.unreadCount }}</span>
+			</div>
+			<div class="archive-insights-kpi">
+				<span class="archive-insights-kpi-label">阅读时长进度</span>
+				<strong class="archive-insights-kpi-value">{{ archiveInsights.readMinutes }} 分钟</strong>
+				<span class="archive-insights-kpi-sub">剩余约 {{ archiveInsights.remainingMinutes }} 分钟待读</span>
+			</div>
+			<div class="archive-insights-kpi">
+				<span class="archive-insights-kpi-label">个人沉淀</span>
+				<strong class="archive-insights-kpi-value">{{ archiveInsights.bookmarkedCount }} 藏 · {{ archiveInsights.notedCount }} 记</strong>
+				<span class="archive-insights-kpi-sub">已收藏 {{ archiveInsights.bookmarkedCount }} 篇 · 有笔记 {{ archiveInsights.notedCount }} 篇</span>
+			</div>
+		</div>
+
+		<div
+			class="archive-insights-progress"
+			role="progressbar"
+			aria-label="个人归档阅读完成比例"
+			:aria-valuenow="archiveInsights.completionPct"
+			aria-valuemin="0"
+			aria-valuemax="100"
+		>
+			<div
+				class="archive-insights-progress-fill"
+				:style="{ width: `${archiveInsights.completionPct}%` }"
+			/>
+		</div>
+
+		<div v-if="archiveInsights.totalArticles > 0" class="archive-insights-columns">
+			<div class="archive-insights-col">
+				<h3 class="archive-insights-subhead">
+					年度发布节奏
+				</h3>
+				<div class="archive-insights-bars">
+					<div
+						v-for="item in archiveInsights.years"
+						:key="item.year"
+						class="archive-insights-bar-row"
+						:data-insights-year="item.year"
+					>
+						<span class="archive-insights-bar-label">{{ item.year }}</span>
+						<span class="archive-insights-bar-track" aria-hidden="true">
+							<span class="archive-insights-bar-fill" :style="{ width: `${item.barPct}%` }" />
+						</span>
+						<span class="archive-insights-bar-meta">{{ item.count }} 篇 · {{ item.minutes }} 分钟</span>
+					</div>
+				</div>
+			</div>
+
+			<div v-if="archiveInsights.topTags.length" class="archive-insights-col">
+				<h3 class="archive-insights-subhead">
+					Top-5 热门标签（点击筛选）
+				</h3>
+				<div class="archive-insights-tag-list">
+					<button
+						v-for="item in archiveInsights.topTags"
+						:key="item.tag"
+						type="button"
+						class="archive-insights-tag-btn"
+						:class="{ active: selectedTag === item.tag }"
+						:data-insights-tag="item.tag"
+						:aria-pressed="selectedTag === item.tag"
+						@click="toggleTag(item.tag)"
+					>
+						<span class="archive-insights-tag-name">#{{ item.tag }}</span>
+						<span class="archive-insights-bar-track" aria-hidden="true">
+							<span class="archive-insights-bar-fill" :style="{ width: `${item.barPct}%` }" />
+						</span>
+						<span class="archive-insights-bar-meta">{{ item.count }} 篇 ({{ item.sharePct }}%)</span>
+					</button>
+				</div>
 			</div>
 		</div>
 	</section>
@@ -1457,6 +1593,215 @@ function getArticleYear(article: ArticleProps) {
 	margin: 0;
 	font-size: 0.95rem;
 	color: var(--c-text-2);
+}
+
+.archive-insights-panel {
+	display: flex;
+	flex-direction: column;
+	gap: 0.75rem;
+	min-width: 0;
+	margin: 0.65rem 0 0.85rem;
+	padding: 0.9rem 1rem;
+	border: 1px solid var(--c-border);
+	border-radius: 0.85rem;
+}
+
+.archive-insights-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.5rem;
+}
+
+.archive-insights-title-wrap {
+	display: inline-flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.45rem;
+	color: var(--c-text-1);
+}
+
+.archive-insights-title {
+	margin: 0;
+	font-size: 0.92rem;
+	font-weight: 650;
+}
+
+.archive-insights-scope {
+	padding: 0.1rem 0.48rem;
+	border-radius: 999px;
+	background-color: var(--c-primary-soft);
+	font-size: 0.72rem;
+	font-variant-numeric: tabular-nums;
+	color: var(--c-primary);
+}
+
+.archive-insights-kpis {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+	gap: 0.55rem;
+	min-width: 0;
+}
+
+.archive-insights-kpi {
+	display: flex;
+	flex-direction: column;
+	gap: 0.18rem;
+	min-width: 0;
+	padding: 0.6rem 0.72rem;
+	border: 1px solid var(--c-border);
+	border-radius: 0.65rem;
+	background-color: var(--c-bg-1);
+}
+
+.archive-insights-kpi-label {
+	font-size: 0.72rem;
+	color: var(--c-text-3);
+}
+
+.archive-insights-kpi-value {
+	font-size: 1.05rem;
+	font-variant-numeric: tabular-nums;
+	font-weight: 700;
+	color: var(--c-text-1);
+}
+
+.archive-insights-kpi-sub {
+	font-size: 0.72rem;
+	font-variant-numeric: tabular-nums;
+	color: var(--c-text-2);
+}
+
+.archive-insights-progress {
+	overflow: hidden;
+	width: 100%;
+	height: 6px;
+	border-radius: 999px;
+	background-color: var(--c-bg-soft);
+}
+
+.archive-insights-progress-fill {
+	height: 100%;
+	border-radius: 999px;
+	background: linear-gradient(90deg, var(--c-primary), var(--c-accent));
+	transition: width 0.2s ease;
+}
+
+.archive-insights-columns {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+	gap: 0.85rem;
+	min-width: 0;
+}
+
+.archive-insights-col {
+	display: flex;
+	flex-direction: column;
+	gap: 0.45rem;
+	min-width: 0;
+}
+
+.archive-insights-subhead {
+	margin: 0;
+	font-size: 0.78rem;
+	font-weight: 600;
+	color: var(--c-text-2);
+}
+
+.archive-insights-bars,
+.archive-insights-tag-list {
+	display: flex;
+	flex-direction: column;
+	gap: 0.35rem;
+	min-width: 0;
+}
+
+.archive-insights-bar-row {
+	display: grid;
+	grid-template-columns: 3.4rem minmax(0, 1fr) auto;
+	align-items: center;
+	gap: 0.5rem;
+	min-width: 0;
+	padding: 0.25rem 0.45rem;
+	border-radius: 0.5rem;
+	background-color: var(--c-bg-1);
+	font-size: 0.76rem;
+	font-variant-numeric: tabular-nums;
+}
+
+.archive-insights-tag-btn {
+	display: grid;
+	grid-template-columns: minmax(4.5rem, 7rem) minmax(0, 1fr) auto;
+	align-items: center;
+	gap: 0.5rem;
+	width: 100%;
+	min-width: 0;
+	padding: 0.3rem 0.5rem;
+	border: 1px solid var(--c-border);
+	border-radius: 0.55rem;
+	background-color: var(--c-bg-1);
+	font-size: 0.76rem;
+	font-variant-numeric: tabular-nums;
+	color: var(--c-text-1);
+	text-align: start;
+	cursor: pointer;
+	transition: border-color 0.2s, background-color 0.2s, color 0.2s;
+
+	&:hover,
+	&.active {
+		border-color: var(--c-primary);
+		background-color: var(--c-primary-soft);
+		color: var(--c-primary);
+	}
+}
+
+.archive-insights-bar-label,
+.archive-insights-tag-name {
+	min-width: 0;
+	overflow: hidden;
+	font-weight: 600;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.archive-insights-bar-track {
+	overflow: hidden;
+	height: 6px;
+	border-radius: 999px;
+	background-color: var(--c-bg-soft);
+}
+
+.archive-insights-bar-fill {
+	display: block;
+	height: 100%;
+	border-radius: 999px;
+	background-color: var(--c-primary);
+}
+
+.archive-insights-bar-meta {
+	flex-shrink: 0;
+	font-size: 0.72rem;
+	color: var(--c-text-2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.archive-insights-progress-fill {
+		transition: none;
+	}
+}
+
+@media print {
+	.archive-insights-panel {
+		break-inside: avoid;
+		border-color: #CCC;
+		background: #FFF;
+		box-shadow: none;
+	}
+
+	.archive-insights-close {
+		display: none;
+	}
 }
 
 .archive-history-strip {

@@ -706,6 +706,30 @@ async function main() {
 			const nuxtTagQuery = new URL(page.url()).searchParams.get('tag')
 			if (nuxtTagItems < 1 || nuxtTagItems >= initialArchiveItems || nuxtTagQuery !== 'Nuxt')
 				failures.push(`/archive tag pill filter failed: matched=${nuxtTagItems} tag=${nuxtTagQuery}`)
+
+			// Collapsible Archive Insights panel + Top-5 tag filter sync (0 SQLite WASM, zero chart libs)
+			await page.click('.archive-reset-btn')
+			await page.waitForFunction(expected => document.querySelectorAll('.archive-list .article-item').length === expected, initialArchiveItems, { timeout: 3000 })
+			await page.click('button[data-insights-toggle]')
+			await page.locator('[data-insights-panel]').waitFor({ state: 'visible', timeout: 3000 })
+			const insightsYearRows = await page.locator('[data-insights-year]').count()
+			const insightsTagBtns = await page.locator('[data-insights-tag]').count()
+			const firstInsightsTag = await page.locator('[data-insights-tag]').first().getAttribute('data-insights-tag')
+			if (insightsYearRows < 1 || insightsTagBtns < 1 || !firstInsightsTag) {
+				failures.push(`/archive insights panel incomplete: years=${insightsYearRows} tags=${insightsTagBtns}`)
+			}
+			else {
+				await page.locator('[data-insights-tag]').first().click()
+				await page.waitForFunction(expectedTag => new URL(window.location.href).searchParams.get('tag') === expectedTag, firstInsightsTag, { timeout: 3000 })
+				const syncedPressed = await page.locator(`[data-insights-tag="${firstInsightsTag}"]`).getAttribute('aria-pressed')
+				if (syncedPressed !== 'true')
+					failures.push(`/archive insights tag click did not sync aria-pressed: tag=${firstInsightsTag} pressed=${syncedPressed}`)
+				await page.locator(`[data-insights-tag="${firstInsightsTag}"]`).click()
+				await page.waitForFunction(() => !new URL(window.location.href).searchParams.has('tag'), undefined, { timeout: 3000 })
+			}
+			await page.click('[data-insights-close]')
+			await page.locator('[data-insights-panel]').waitFor({ state: 'detached', timeout: 3000 })
+
 			await page.emulateMedia({ media: 'print' })
 			const archiveFilterPrintDisplay = await page.evaluate(() => getComputedStyle(document.querySelector('.archive-filter-bar')).display)
 			await page.emulateMedia({ media: 'screen' })
@@ -730,7 +754,7 @@ async function main() {
 			if (relatedState.progressAriaHidden !== 'true')
 				failures.push(`ReadingProgress missing aria-hidden="true": ${JSON.stringify(relatedState)}`)
 
-			// Scroll down to verify GPU-composited scaleX progress bar updates smoothly
+			// Scroll down to verify GPU-composited scaleX progress bar + live remaining reading time pill
 			await page.evaluate(() => window.scrollTo(0, Math.round(document.documentElement.scrollHeight * 0.45)))
 			await page.waitForTimeout(120)
 			const progressTransform = await page.evaluate(() => {
@@ -741,8 +765,22 @@ async function main() {
 			const scaleX = scaleMatch ? Number.parseFloat(scaleMatch[1]) : 0
 			if (!Number.isFinite(scaleX) || scaleX <= 0.05 || scaleX > 1.001)
 				failures.push(`ReadingProgress scaleX did not advance on scroll: transform="${progressTransform}"`)
+			const remainingMidText = (await page.locator('[data-reading-remaining]').textContent())?.trim() || ''
+			const remainingMidState = await page.locator('[data-reading-remaining]').getAttribute('data-reading-remaining-state')
+			if (!remainingMidText.includes('剩余约') || !remainingMidText.includes('分钟') || remainingMidState !== 'reading')
+				failures.push(`ReadingProgress remaining-time mid-scroll check failed: text="${remainingMidText}" state=${remainingMidState}`)
+
+			await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+			await page.waitForTimeout(120)
+			const remainingEndText = (await page.locator('[data-reading-remaining]').textContent())?.trim() || ''
+			const remainingEndState = await page.locator('[data-reading-remaining]').getAttribute('data-reading-remaining-state')
+			if (!remainingEndText.includes('已读完') || remainingEndState !== 'done')
+				failures.push(`ReadingProgress remaining-time bottom check failed: text="${remainingEndText}" state=${remainingEndState}`)
+
 			await page.evaluate(() => window.scrollTo(0, 0))
-			await page.waitForTimeout(80)
+			await page.waitForTimeout(120)
+			if (await page.locator('[data-reading-remaining]').count() !== 0)
+				failures.push('ReadingProgress remaining-time pill did not hide at top of page')
 
 			const shareBtn = page.locator('.post-header .operations button[type="button"][aria-live="polite"]').first()
 			const shareBefore = (await shareBtn.textContent())?.trim()
