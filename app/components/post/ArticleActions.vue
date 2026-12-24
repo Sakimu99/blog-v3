@@ -4,8 +4,8 @@ import type { ReaderFontSize } from '~~/shared/utils/reader-prefs'
 import {
 	getSafeLocalStorage,
 	isBookmarked,
-	readBookmarks,
 	toggleBookmark,
+	tryReadBookmarks,
 	writeBookmarks,
 } from '~~/shared/utils/bookmarks'
 import {
@@ -25,6 +25,7 @@ const props = defineProps<{
 const appConfig = useAppConfig()
 const fontSize = ref<ReaderFontSize>('normal')
 const bookmarks = useState<BookmarkEntry[]>('reader-bookmarks', () => [])
+const bookmarksSessionFallback = useState<boolean>('reader-bookmarks-session-fallback', () => false)
 const bookmarked = computed(() => isBookmarked(bookmarks.value, props.path))
 const statusMessage = ref('')
 let statusTimer: ReturnType<typeof setTimeout> | undefined
@@ -101,13 +102,21 @@ function handlePrint() {
 
 function handleToggleBookmark() {
 	const storage = getSafeLocalStorage()
-	const latest = readBookmarks(storage)
-	const next = toggleBookmark(latest, {
+	let baseEntries = bookmarks.value
+	if (!bookmarksSessionFallback.value) {
+		const readResult = tryReadBookmarks(storage)
+		if (readResult.ok)
+			baseEntries = readResult.entries
+		else
+			bookmarksSessionFallback.value = true
+	}
+	const next = toggleBookmark(baseEntries, {
 		path: props.path,
 		title: props.title,
 	})
 	bookmarks.value = next.entries
 	const persisted = writeBookmarks(next.entries, storage)
+	bookmarksSessionFallback.value = !persisted
 	if (next.bookmarked)
 		showStatus(persisted ? '已加入本地收藏夹' : '已收藏（浏览器存储受限，仅本次会话有效）')
 	else
@@ -119,7 +128,13 @@ onMounted(() => {
 	const saved = readReaderFontSize(storage)
 	fontSize.value = saved
 	applyFontSizeCss(saved)
-	bookmarks.value = readBookmarks(storage)
+	if (!bookmarksSessionFallback.value) {
+		const readResult = tryReadBookmarks(storage)
+		if (readResult.ok)
+			bookmarks.value = readResult.entries
+		else
+			bookmarksSessionFallback.value = true
+	}
 })
 
 onBeforeUnmount(() => {

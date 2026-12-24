@@ -87,6 +87,7 @@ function openPalette() {
 function closePalette(restoreFocus = true) {
 	if (!isOpen.value)
 		return
+	inputRef.value?.blur()
 	isOpen.value = false
 	query.value = ''
 	activeIndex.value = 0

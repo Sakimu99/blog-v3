@@ -153,7 +153,7 @@ describe('interactive component lifecycle & a11y contracts', () => {
 		expect(archiveSrc).toContain('aria-live="polite"')
 		expect(archiveSrc).toContain('filterArchiveArticles')
 		expect(archiveSrc).toContain('data-archive-bookmarks')
-		expect(archiveSrc).toContain('readBookmarks')
+		expect(archiveSrc).toContain('tryReadBookmarks')
 		expect(archiveSrc).not.toContain('innerHTML')
 		expect(archiveSrc).not.toContain('v-html')
 

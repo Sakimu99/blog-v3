@@ -8,6 +8,7 @@ import {
 	readBookmarks,
 	sanitizeBookmarksList,
 	toggleBookmark,
+	tryReadBookmarks,
 	writeBookmarks,
 } from '~~/shared/utils/bookmarks'
 
@@ -34,6 +35,14 @@ describe('reading bookmarks pure engine', () => {
 		expect(normalizeBookmarkPath('/2026/post#hash')).toBeNull()
 		expect(normalizeBookmarkPath('/2026/bad\u0000path')).toBeNull()
 		expect(normalizeBookmarkPath('/2026/has space')).toBeNull()
+		// Consecutive whitespace-in-path calls must never suffer stateful /g regex lastIndex bypass
+		expect(normalizeBookmarkPath('/bad path with spaces')).toBeNull()
+		expect(normalizeBookmarkPath('/a b')).toBeNull()
+		expect(sanitizeBookmarksList([
+			{ path: '/bad path with spaces', title: 'bad1', savedAt: 10 },
+			{ path: '/a b', title: 'bad2', savedAt: 20 },
+			{ path: '/2026/valid-post', title: 'ok', savedAt: 30 },
+		]).map(item => item.path)).toEqual(['/2026/valid-post'])
 		expect(normalizeBookmarkPath(`/${'a'.repeat(210)}`)).toBeNull()
 		expect(normalizeBookmarkPath('')).toBeNull()
 	})
@@ -47,6 +56,8 @@ describe('reading bookmarks pure engine', () => {
 				throw new Error('QuotaExceededError')
 			},
 		}
+		expect(tryReadBookmarks(null)).toEqual({ ok: false, entries: [] })
+		expect(tryReadBookmarks(throwingStorage)).toEqual({ ok: false, entries: [] })
 		expect(readBookmarks(throwingStorage)).toEqual([])
 		expect(writeBookmarks([{ path: '/2026/10001-hello-world', title: 'Hello', savedAt: 1 }], throwingStorage)).toBe(false)
 

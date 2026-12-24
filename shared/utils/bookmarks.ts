@@ -9,6 +9,7 @@ export interface BookmarkEntry {
 	savedAt: number
 }
 
+const anyWhitespaceRe = /\s/
 const whitespaceRe = /\s+/g
 const trailingSlashRe = /\/+$/
 
@@ -39,7 +40,7 @@ export function normalizeBookmarkPath(raw: unknown): string | null {
 	const trimmed = raw.trim()
 	if (!trimmed || trimmed.length > MAX_BOOKMARK_PATH_LENGTH)
 		return null
-	if (hasControlChars(trimmed) || whitespaceRe.test(trimmed))
+	if (hasControlChars(trimmed) || anyWhitespaceRe.test(trimmed))
 		return null
 	if (!trimmed.startsWith('/') || trimmed.startsWith('//'))
 		return null
@@ -96,18 +97,24 @@ export function getSafeLocalStorage(): Storage | null {
 	}
 }
 
-export function readBookmarks(storage?: Pick<Storage, 'getItem'> | null): BookmarkEntry[] {
+export function tryReadBookmarks(
+	storage?: Pick<Storage, 'getItem'> | null,
+): { ok: boolean, entries: BookmarkEntry[] } {
 	if (!storage || typeof storage.getItem !== 'function')
-		return []
+		return { ok: false, entries: [] }
 	try {
 		const raw = storage.getItem(BOOKMARKS_STORAGE_KEY)
 		if (!raw)
-			return []
-		return sanitizeBookmarksList(JSON.parse(raw))
+			return { ok: true, entries: [] }
+		return { ok: true, entries: sanitizeBookmarksList(JSON.parse(raw)) }
 	}
 	catch {
-		return []
+		return { ok: false, entries: [] }
 	}
+}
+
+export function readBookmarks(storage?: Pick<Storage, 'getItem'> | null): BookmarkEntry[] {
+	return tryReadBookmarks(storage).entries
 }
 
 export function writeBookmarks(

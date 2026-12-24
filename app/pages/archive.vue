@@ -11,7 +11,7 @@ import {
 	MAX_ARCHIVE_QUERY_LENGTH,
 	parseArchiveQueryParams,
 } from '~~/shared/utils/archive-filter'
-import { getSafeLocalStorage, readBookmarks } from '~~/shared/utils/bookmarks'
+import { getSafeLocalStorage, tryReadBookmarks } from '~~/shared/utils/bookmarks'
 
 const appConfig = useAppConfig()
 useSeoMeta({
@@ -42,6 +42,7 @@ if (initialParams.category)
 const selectedTag = ref<string | undefined>(initialParams.tag)
 const searchQuery = ref<string>(initialParams.query)
 const bookmarks = useState<BookmarkEntry[]>('reader-bookmarks', () => [])
+const bookmarksSessionFallback = useState<boolean>('reader-bookmarks-session-fallback', () => false)
 const bookmarkedOnly = ref(false)
 
 const bookmarkedPathSet = computed(() => new Set(bookmarks.value.map(item => item.path)))
@@ -87,7 +88,13 @@ function resetFilters() {
 }
 
 onMounted(() => {
-	bookmarks.value = readBookmarks(getSafeLocalStorage())
+	if (!bookmarksSessionFallback.value) {
+		const readResult = tryReadBookmarks(getSafeLocalStorage())
+		if (readResult.ok)
+			bookmarks.value = readResult.entries
+		else
+			bookmarksSessionFallback.value = true
+	}
 })
 
 watch(
