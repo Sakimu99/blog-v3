@@ -778,6 +778,22 @@ async function main() {
 			if (!urlCopyStatus.includes('文章链接'))
 				failures.push(`ArticleActions URL copy failed: status="${urlCopyStatus}"`)
 
+			// Multi-format citation panel E2E: toggle -> BibTeX -> GB/T 7714 -> copy -> close (0 SQLite WASM)
+			await page.click('.article-actions button[data-action-citation]')
+			await page.locator('[data-citation-panel]').waitFor({ state: 'visible', timeout: 3000 })
+			await page.click('[data-citation-format="bibtex"]')
+			const bibPreview = (await page.locator('[data-citation-preview]').textContent())?.trim() || ''
+			await page.click('[data-citation-copy]')
+			await page.waitForTimeout(100)
+			const copiedBib = await page.evaluate(() => navigator.clipboard.readText())
+			const bibStatus = (await page.locator('.article-actions [role="status"][aria-live="polite"]').textContent())?.trim() || ''
+			await page.click('[data-citation-format="gbt7714"]')
+			const gbtPreview = (await page.locator('[data-citation-preview]').textContent())?.trim() || ''
+			if (!bibPreview.includes('@online{') || !copiedBib.includes('@online{') || !bibStatus.includes('BibTeX') || !gbtPreview.includes('[EB/OL]'))
+				failures.push(`ArticleActions citation panel failed: bib=${bibPreview.slice(0, 60)} status="${bibStatus}" gbt="${gbtPreview.slice(0, 60)}"`)
+			await page.click('.article-actions button[data-action-citation]')
+			await page.locator('[data-citation-panel]').waitFor({ state: 'detached', timeout: 3000 })
+
 			// Local reading bookmarks + history + fontSize backup/restore E2E on /archive (0 SQLite WASM)
 			let bookmarkWasmHits = 0
 			const onBookmarkReq = (req) => {

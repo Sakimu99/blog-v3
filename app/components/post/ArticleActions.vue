@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { BookmarkEntry } from '~~/shared/utils/bookmarks'
+import type { CitationFormat } from '~~/shared/utils/citation'
 import type { ReaderFontSize } from '~~/shared/utils/reader-prefs'
 import type { ReadingHistoryEntry } from '~~/shared/utils/reading-history'
 import {
@@ -9,6 +10,10 @@ import {
 	tryReadBookmarks,
 	writeBookmarks,
 } from '~~/shared/utils/bookmarks'
+import {
+	buildArticleCitations,
+	CITATION_FORMAT_OPTIONS,
+} from '~~/shared/utils/citation'
 import {
 	buildCanonicalArticleUrl,
 	buildMarkdownCitation,
@@ -26,6 +31,8 @@ import {
 const props = defineProps<{
 	title?: string
 	path?: string
+	date?: string
+	author?: string
 }>()
 
 const appConfig = useAppConfig()
@@ -36,6 +43,17 @@ const bookmarksSessionFallback = useState<boolean>('reader-bookmarks-session-fal
 const historyEntries = useState<ReadingHistoryEntry[]>('reader-history', () => [])
 const historySessionFallback = useState<boolean>('reader-history-session-fallback', () => false)
 const bookmarked = computed(() => isBookmarked(bookmarks.value, props.path))
+const showCitation = ref(false)
+const citationFormat = ref<CitationFormat>('markdown')
+const citationBundle = computed(() => buildArticleCitations({
+	title: props.title,
+	author: props.author || appConfig.author.name,
+	date: props.date,
+	path: props.path || '/',
+	siteOrigin: appConfig.url,
+	siteName: appConfig.title,
+}))
+const activeCitationText = computed(() => citationBundle.value[citationFormat.value])
 const statusMessage = ref('')
 let statusTimer: ReturnType<typeof setTimeout> | undefined
 let historyTimer: ReturnType<typeof setTimeout> | undefined
@@ -106,6 +124,12 @@ async function handleCopyMarkdown() {
 	const citation = buildMarkdownCitation(props.title || '', props.path || '/', appConfig.url)
 	const ok = await copyText(citation)
 	showStatus(ok ? '已复制 Markdown 引用' : '复制失败，请稍后重试')
+}
+
+async function handleCopyCitation() {
+	const ok = await copyText(activeCitationText.value)
+	const label = CITATION_FORMAT_OPTIONS.find(opt => opt.id === citationFormat.value)?.label ?? '引用'
+	showStatus(ok ? `已复制 ${label} 引用` : '复制失败，请手动选中预览内容复制')
 }
 
 function handlePrint() {
@@ -277,12 +301,58 @@ onBeforeUnmount(() => {
 		<button
 			type="button"
 			class="action-btn"
+			:class="{ active: showCitation }"
+			data-action-citation
+			:aria-expanded="showCitation"
+			aria-controls="article-citation-panel"
+			@click="showCitation = !showCitation"
+		>
+			<Icon name="tabler:quote" aria-hidden="true" />
+			<span>引用格式</span>
+		</button>
+		<button
+			type="button"
+			class="action-btn"
 			data-action-print
 			@click="handlePrint"
 		>
 			<Icon name="tabler:printer" aria-hidden="true" />
 			<span>打印</span>
 		</button>
+	</div>
+
+	<div
+		v-if="showCitation"
+		id="article-citation-panel"
+		class="citation-panel"
+		data-citation-panel
+	>
+		<div class="citation-toolbar">
+			<div class="citation-formats" role="group" aria-label="选择引用格式">
+				<button
+					v-for="opt in CITATION_FORMAT_OPTIONS"
+					:key="opt.id"
+					type="button"
+					class="action-pill"
+					:class="{ active: citationFormat === opt.id }"
+					:data-citation-format="opt.id"
+					:aria-pressed="citationFormat === opt.id"
+					@click="citationFormat = opt.id"
+				>
+					{{ opt.label }}
+				</button>
+			</div>
+			<button
+				type="button"
+				class="action-btn"
+				data-citation-copy
+				@click="handleCopyCitation"
+			>
+				<Icon name="tabler:copy" aria-hidden="true" />
+				<span>复制引用</span>
+			</button>
+		</div>
+		<pre class="citation-preview" data-citation-preview>{{ activeCitationText }}</pre>
 	</div>
 
 	<span
@@ -375,5 +445,48 @@ onBeforeUnmount(() => {
 		white-space: nowrap;
 		clip-path: inset(50%);
 	}
+}
+
+.citation-panel {
+	display: flex;
+	flex-basis: 100%;
+	flex-direction: column;
+	gap: 0.5rem;
+	min-width: 0;
+	padding-top: 0.5rem;
+	border-top: 1px dashed var(--c-border);
+}
+
+.citation-toolbar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.4rem;
+	min-width: 0;
+}
+
+.citation-formats {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.35rem;
+	min-width: 0;
+}
+
+.citation-preview {
+	overflow-x: auto;
+	max-width: 100%;
+	margin: 0;
+	padding: 0.55rem 0.7rem;
+	border: 1px solid var(--c-border);
+	border-radius: 0.55rem;
+	background-color: var(--c-bg-1);
+	font-family: var(--font-monospace);
+	font-size: 0.76rem;
+	line-height: 1.5;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	color: var(--c-text-1);
 }
 </style>
