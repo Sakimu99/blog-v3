@@ -72,6 +72,9 @@ const showNotes = ref(false)
 const noteDraft = ref('')
 const noteCharCount = computed(() => countNoteChars(noteDraft.value))
 const showCitation = ref(false)
+const showShortcutsHelp = ref(false)
+const shortcutsTriggerRef = useTemplateRef<HTMLButtonElement>('shortcuts-trigger')
+const shortcutsCloseRef = useTemplateRef<HTMLButtonElement>('shortcuts-close')
 const citationFormat = ref<CitationFormat>('markdown')
 const citationBundle = computed(() => buildArticleCitations({
 	title: props.title,
@@ -272,9 +275,81 @@ watch(
 	() => props.path,
 	() => {
 		showNotes.value = false
+		showShortcutsHelp.value = false
 		noteDraft.value = savedNote.value?.content ?? ''
 	},
 )
+
+function isEditableKeyboardTarget(target: EventTarget | null): boolean {
+	if (!target || typeof HTMLElement === 'undefined' || !(target instanceof HTMLElement))
+		return false
+	if (target.isContentEditable)
+		return true
+	const tag = target.tagName
+	if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT')
+		return true
+	return Boolean(target.closest('input, textarea, select, [contenteditable="true"], [contenteditable=""]'))
+}
+
+function openShortcutsHelp() {
+	showShortcutsHelp.value = true
+	nextTick(() => {
+		shortcutsCloseRef.value?.focus()
+	})
+}
+
+function closeShortcutsHelp() {
+	if (!showShortcutsHelp.value)
+		return
+	showShortcutsHelp.value = false
+	nextTick(() => {
+		shortcutsTriggerRef.value?.focus()
+	})
+}
+
+function toggleShortcutsHelp() {
+	if (showShortcutsHelp.value)
+		closeShortcutsHelp()
+	else
+		openShortcutsHelp()
+}
+
+function onReaderKeydown(event: KeyboardEvent) {
+	if (event.isComposing)
+		return
+	if (event.key === 'Escape' && showShortcutsHelp.value) {
+		event.preventDefault()
+		closeShortcutsHelp()
+		return
+	}
+	if (event.ctrlKey || event.metaKey || event.altKey)
+		return
+	if (isEditableKeyboardTarget(event.target))
+		return
+
+	// 若站内搜索等其他模态弹窗已打开，避免单键阅读快捷键干扰
+	if (typeof document !== 'undefined') {
+		const activeDialog = document.querySelector('[role="dialog"]')
+		if (activeDialog && !activeDialog.hasAttribute('data-shortcuts-dialog'))
+			return
+	}
+
+	if (event.key === '?') {
+		event.preventDefault()
+		toggleShortcutsHelp()
+		return
+	}
+	if (showShortcutsHelp.value)
+		return
+	if (event.key === 'b' || event.key === 'B') {
+		event.preventDefault()
+		handleToggleBookmark()
+	}
+	else if (event.key === 'n' || event.key === 'N') {
+		event.preventDefault()
+		toggleNotesPanel()
+	}
+}
 
 function handleToggleBookmark() {
 	const storage = getSafeLocalStorage()
@@ -392,12 +467,15 @@ onMounted(() => {
 	latestProgressPct = computeCurrentScrollPct()
 	flushReadingHistory(latestProgressPct)
 	window.addEventListener('scroll', onHistoryScroll, { passive: true })
+	window.addEventListener('keydown', onReaderKeydown)
 })
 
 onBeforeUnmount(() => {
 	applyFocusModeAttr(false)
-	if (typeof window !== 'undefined')
+	if (typeof window !== 'undefined') {
 		window.removeEventListener('scroll', onHistoryScroll)
+		window.removeEventListener('keydown', onReaderKeydown)
+	}
 	if (historyRafId !== undefined && typeof window !== 'undefined') {
 		window.cancelAnimationFrame(historyRafId)
 		historyRafId = undefined
@@ -522,6 +600,74 @@ onBeforeUnmount(() => {
 			<Icon name="tabler:printer" aria-hidden="true" />
 			<span>打印</span>
 		</button>
+		<button
+			ref="shortcuts-trigger"
+			type="button"
+			class="action-btn"
+			:class="{ active: showShortcutsHelp }"
+			data-action-shortcuts
+			:aria-expanded="showShortcutsHelp"
+			aria-controls="article-shortcuts-dialog"
+			@click="toggleShortcutsHelp"
+		>
+			<Icon name="tabler:keyboard" aria-hidden="true" />
+			<span>快捷键</span>
+		</button>
+	</div>
+
+	<div
+		v-if="showShortcutsHelp"
+		class="shortcuts-backdrop"
+		@click.self="closeShortcutsHelp"
+	>
+		<div
+			id="article-shortcuts-dialog"
+			class="shortcuts-dialog reading-surface-soft"
+			role="dialog"
+			aria-modal="true"
+			aria-labelledby="article-shortcuts-title"
+			data-shortcuts-dialog
+		>
+			<div class="shortcuts-head">
+				<h2 id="article-shortcuts-title" class="shortcuts-title">
+					阅读键盘快捷键
+				</h2>
+				<button
+					ref="shortcuts-close"
+					type="button"
+					class="action-pill"
+					data-shortcuts-close
+					@click="closeShortcutsHelp"
+				>
+					关闭 (Esc)
+				</button>
+			</div>
+			<p class="shortcuts-hint">
+				仅在未聚焦输入框时生效，避免干扰搜索与笔记输入。
+			</p>
+			<ul class="shortcuts-list">
+				<li class="shortcuts-row">
+					<kbd class="shortcuts-kbd">Ctrl / ⌘ + K</kbd>
+					<span>打开站内全局检索</span>
+				</li>
+				<li class="shortcuts-row">
+					<kbd class="shortcuts-kbd">b</kbd>
+					<span>收藏 / 取消收藏本文</span>
+				</li>
+				<li class="shortcuts-row">
+					<kbd class="shortcuts-kbd">n</kbd>
+					<span>展开 / 收起本地学习笔记</span>
+				</li>
+				<li class="shortcuts-row">
+					<kbd class="shortcuts-kbd">?</kbd>
+					<span>打开 / 关闭快捷键速查</span>
+				</li>
+				<li class="shortcuts-row">
+					<kbd class="shortcuts-kbd">Esc</kbd>
+					<span>关闭当前弹窗</span>
+				</li>
+			</ul>
+		</div>
 	</div>
 
 	<div
@@ -802,5 +948,84 @@ onBeforeUnmount(() => {
 	flex-wrap: wrap;
 	align-items: center;
 	gap: 0.4rem;
+}
+
+.shortcuts-backdrop {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	position: fixed;
+	inset: 0;
+	padding: 1rem;
+	background-color: rgb(0 0 0 / 45%);
+	backdrop-filter: blur(4px);
+	z-index: calc(var(--z-index-popover) + 20);
+}
+
+.shortcuts-dialog {
+	width: min(100%, 24rem);
+	padding: 1rem 1.1rem;
+	border: 1px solid var(--c-border);
+	border-radius: 0.9rem;
+	box-shadow: 0 12px 32px var(--ld-shadow);
+	background-color: var(--c-bg-1);
+}
+
+.shortcuts-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.75rem;
+}
+
+.shortcuts-title {
+	margin: 0;
+	font-size: 0.98rem;
+	font-weight: 650;
+	color: var(--c-text-1);
+}
+
+.shortcuts-hint {
+	margin: 0.45rem 0 0.7rem;
+	font-size: 0.76rem;
+	color: var(--c-text-3);
+}
+
+.shortcuts-list {
+	display: flex;
+	flex-direction: column;
+	gap: 0.45rem;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.shortcuts-row {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.75rem;
+	padding: 0.35rem 0.5rem;
+	border-radius: 0.5rem;
+	background-color: var(--c-bg-soft);
+	font-size: 0.8rem;
+	color: var(--c-text-2);
+}
+
+.shortcuts-kbd {
+	padding: 0.12rem 0.45rem;
+	border: 1px solid var(--c-border);
+	border-radius: 0.35rem;
+	background-color: var(--c-bg-1);
+	font-family: var(--font-monospace);
+	font-size: 0.75rem;
+	font-weight: 600;
+	color: var(--c-text-1);
+}
+
+@media print {
+	.shortcuts-backdrop {
+		display: none;
+	}
 }
 </style>

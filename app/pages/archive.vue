@@ -53,6 +53,12 @@ import {
 	filterStudyNotes,
 	MAX_NOTE_QUERY_CHARS,
 } from '~/utils/readingNotes'
+import {
+	buildNextReadingQueue,
+	extractArchiveYearFacets,
+	filterArticlesByYear,
+	normalizeArchiveYearParam,
+} from '~/utils/readingRecommendations'
 
 const appConfig = useAppConfig()
 useSeoMeta({
@@ -81,6 +87,7 @@ const initialParams = parseArchiveQueryParams(route.query)
 if (initialParams.category)
 	category.value = initialParams.category
 const selectedTag = ref<string | undefined>(initialParams.tag)
+const selectedYear = ref<string | undefined>(normalizeArchiveYearParam(route.query.year))
 const searchQuery = ref<string>(initialParams.query)
 const bookmarks = useState<BookmarkEntry[]>('reader-bookmarks', () => [])
 const bookmarksSessionFallback = useState<boolean>('reader-bookmarks-session-fallback', () => false)
@@ -107,6 +114,7 @@ const backupStatus = ref('')
 const digestStatus = ref('')
 const showNotebookPanel = ref(false)
 const showInsightsPanel = ref(false)
+const showNextReadingPanel = ref(false)
 const notebookQuery = ref('')
 const notebookStatus = ref('')
 let backupTimer: ReturnType<typeof setTimeout> | undefined
@@ -176,6 +184,7 @@ const filteredNotebookItems = computed(() =>
 )
 
 const facets = computed(() => extractArchiveFacets(listSorted.value))
+const yearFacets = computed(() => extractArchiveYearFacets(listSorted.value))
 
 const listFiltered = computed(() => {
 	const base = filterArchiveArticles(listSorted.value, {
@@ -183,7 +192,8 @@ const listFiltered = computed(() => {
 		tag: selectedTag.value,
 		query: searchQuery.value,
 	})
-	return filterArchiveByReadingState(base, {
+	const byYear = filterArticlesByYear(base, selectedYear.value)
+	return filterArchiveByReadingState(byYear, {
 		readingState: readingState.value,
 		duration: durationFilter.value,
 		bookmarkedPaths: bookmarkedPathSet.value,
@@ -198,10 +208,18 @@ const archiveInsights = computed(() => computeArchiveInsights(listFiltered.value
 	notesEntries: readingNotes.value,
 }))
 
+const nextReadingQueue = computed(() => buildNextReadingQueue(listSorted.value, {
+	bookmarks: bookmarks.value,
+	readingHistory: historyEntries.value,
+	notesEntries: readingNotes.value,
+	limit: 5,
+}))
+
 const hasActiveFilters = computed(() =>
 	Boolean(
 		category.value
 		|| selectedTag.value
+		|| selectedYear.value
 		|| searchQuery.value.trim()
 		|| readingState.value !== 'all'
 		|| durationFilter.value !== 'all',
@@ -224,9 +242,14 @@ function toggleTag(name?: string) {
 	selectedTag.value = selectedTag.value === name ? undefined : name
 }
 
+function toggleYear(year?: string) {
+	selectedYear.value = selectedYear.value === year ? undefined : year
+}
+
 function resetFilters() {
 	category.value = undefined
 	selectedTag.value = undefined
+	selectedYear.value = undefined
 	searchQuery.value = ''
 	readingState.value = 'all'
 	durationFilter.value = 'all'
@@ -258,6 +281,8 @@ function buildCurrentReadingList() {
 		parts.push(`分类:${category.value}`)
 	if (selectedTag.value)
 		parts.push(`标签:#${selectedTag.value}`)
+	if (selectedYear.value)
+		parts.push(`年份:${selectedYear.value}`)
 	if (searchQuery.value.trim())
 		parts.push(`关键词:${searchQuery.value.trim()}`)
 
@@ -326,6 +351,10 @@ function toggleNotebookPanel() {
 
 function toggleInsightsPanel() {
 	showInsightsPanel.value = !showInsightsPanel.value
+}
+
+function toggleNextReadingPanel() {
+	showNextReadingPanel.value = !showNextReadingPanel.value
 }
 
 function handleDeleteNotebookEntry(path: string) {
@@ -571,8 +600,8 @@ onBeforeUnmount(() => {
 })
 
 watch(
-	[category, selectedTag, searchQuery],
-	([nextCategory, nextTag, nextQuery]) => {
+	[category, selectedTag, selectedYear, searchQuery],
+	([nextCategory, nextTag, nextYear, nextQuery]) => {
 		if (!import.meta.client)
 			return
 		const desired = buildArchiveQueryParams({
@@ -580,11 +609,14 @@ watch(
 			tag: nextTag,
 			query: nextQuery,
 		})
+		const desiredYear = normalizeArchiveYearParam(nextYear)
 		const current = buildArchiveQueryParams(parseArchiveQueryParams(route.query))
+		const currentYear = normalizeArchiveYearParam(route.query.year)
 		if (
 			desired.category === current.category
 			&& desired.tag === current.tag
 			&& desired.q === current.q
+			&& desiredYear === currentYear
 		) {
 			return
 		}
@@ -592,7 +624,10 @@ watch(
 		delete mergedQuery.category
 		delete mergedQuery.tag
 		delete mergedQuery.q
+		delete mergedQuery.year
 		Object.assign(mergedQuery, desired)
+		if (desiredYear)
+			mergedQuery.year = desiredYear
 		router.replace({ query: mergedQuery })
 	},
 )
@@ -601,10 +636,13 @@ watch(
 	() => route.query,
 	(rawQuery) => {
 		const parsed = parseArchiveQueryParams(rawQuery)
+		const parsedYear = normalizeArchiveYearParam(rawQuery.year)
 		if (category.value !== parsed.category)
 			category.value = parsed.category
 		if (selectedTag.value !== parsed.tag)
 			selectedTag.value = parsed.tag
+		if (selectedYear.value !== parsedYear)
+			selectedYear.value = parsedYear
 		if (searchQuery.value !== parsed.query)
 			searchQuery.value = parsed.query
 	},
@@ -793,6 +831,19 @@ function getArticleYear(article: ArticleProps) {
 					<Icon name="tabler:chart-bar" aria-hidden="true" />
 					<span>归档洞察</span>
 					<span class="archive-pill-count">{{ archiveInsights.completionPct }}%</span>
+				</button>
+				<button
+					type="button"
+					class="archive-pill"
+					:class="{ active: showNextReadingPanel }"
+					data-next-reading-toggle
+					:aria-expanded="showNextReadingPanel"
+					aria-controls="archive-next-reading-panel"
+					@click="toggleNextReadingPanel"
+				>
+					<Icon name="tabler:sparkles" aria-hidden="true" />
+					<span>下一步推荐</span>
+					<span class="archive-pill-count">{{ nextReadingQueue.length }}</span>
 				</button>
 				<span
 					class="archive-backup-status"
@@ -1000,6 +1051,35 @@ function getArticleYear(article: ArticleProps) {
 			</div>
 		</div>
 
+		<div v-if="yearFacets.length" class="archive-filter-group">
+			<span class="archive-filter-label">年份</span>
+			<div class="archive-filter-pills" role="group" aria-label="按年份筛选">
+				<button
+					type="button"
+					class="archive-pill"
+					:class="{ active: !selectedYear }"
+					data-archive-year="all"
+					:aria-pressed="!selectedYear"
+					@click="toggleYear(undefined)"
+				>
+					全部年份
+				</button>
+				<button
+					v-for="item in yearFacets"
+					:key="item.year"
+					type="button"
+					class="archive-pill"
+					:class="{ active: selectedYear === item.year }"
+					:data-archive-year="item.year"
+					:aria-pressed="selectedYear === item.year"
+					@click="toggleYear(item.year)"
+				>
+					<span>{{ item.year }}</span>
+					<span class="archive-pill-count">{{ item.count }}</span>
+				</button>
+			</div>
+		</div>
+
 		<div v-if="facets.categories.length" class="archive-filter-group">
 			<span class="archive-filter-label">分类</span>
 			<div class="archive-filter-pills" role="group" aria-label="按分类筛选">
@@ -1052,6 +1132,55 @@ function getArticleYear(article: ArticleProps) {
 					<span class="archive-pill-count">{{ item.count }}</span>
 				</button>
 			</div>
+		</div>
+	</section>
+
+	<section
+		v-if="showNextReadingPanel"
+		id="archive-next-reading-panel"
+		class="archive-next-panel reading-surface-soft"
+		data-next-reading-panel
+		aria-label="下一步推荐阅读"
+	>
+		<div class="archive-insights-head">
+			<div class="archive-insights-title-wrap">
+				<Icon name="tabler:sparkles" aria-hidden="true" />
+				<h2 class="archive-insights-title">
+					下一步推荐阅读
+				</h2>
+				<span class="archive-insights-scope">本地智能排序 · 最多 5 篇</span>
+			</div>
+			<button
+				type="button"
+				class="archive-history-clear"
+				data-next-reading-close
+				@click="showNextReadingPanel = false"
+			>
+				收起
+			</button>
+		</div>
+		<p v-if="nextReadingQueue.length === 0" class="archive-notebook-empty" data-next-reading-empty>
+			暂无个性化推荐：阅读、收藏或记录任意文章笔记后，将在此自动编排下一步必读队列。
+		</p>
+		<div v-else class="archive-history-grid">
+			<UtilLink
+				v-for="item in nextReadingQueue"
+				:key="item.path"
+				:to="item.path"
+				class="archive-history-link archive-next-link"
+				:data-next-reading-item="item.path"
+			>
+				<span class="archive-next-main">
+					<span class="archive-history-item-title">{{ item.title }}</span>
+					<span class="archive-next-meta">约 {{ item.minutes }} 分钟</span>
+				</span>
+				<span
+					class="archive-history-badge"
+					:data-next-reading-reason="item.reasonCode"
+				>
+					{{ item.reasonLabel }}
+				</span>
+			</UtilLink>
 		</div>
 	</section>
 
@@ -1604,6 +1733,34 @@ function getArticleYear(article: ArticleProps) {
 	padding: 0.9rem 1rem;
 	border: 1px solid var(--c-border);
 	border-radius: 0.85rem;
+}
+
+.archive-next-panel {
+	display: flex;
+	flex-direction: column;
+	gap: 0.65rem;
+	min-width: 0;
+	margin: 0.65rem 0 0.85rem;
+	padding: 0.85rem 1rem;
+	border: 1px solid var(--c-border);
+	border-radius: 0.85rem;
+
+	@media print {
+		display: none;
+	}
+}
+
+.archive-next-main {
+	display: flex;
+	flex-direction: column;
+	gap: 0.12rem;
+	min-width: 0;
+}
+
+.archive-next-meta {
+	font-size: 0.7rem;
+	font-variant-numeric: tabular-nums;
+	color: var(--c-text-3);
 }
 
 .archive-insights-head {

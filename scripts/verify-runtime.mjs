@@ -730,6 +730,21 @@ async function main() {
 			await page.click('[data-insights-close]')
 			await page.locator('[data-insights-panel]').waitFor({ state: 'detached', timeout: 3000 })
 
+			// Year filter pill (?year= bidirectional sync) + Next Reading Queue panel (0 SQLite WASM)
+			await page.click('button[data-archive-year="2026"]')
+			await page.waitForFunction(() => new URL(window.location.href).searchParams.get('year') === '2026', undefined, { timeout: 3000 })
+			const year2026Pressed = await page.locator('button[data-archive-year="2026"]').getAttribute('aria-pressed')
+			const year2026Items = await page.locator('.archive-list .article-item').count()
+			await page.click('button[data-archive-year="all"]')
+			await page.waitForFunction(() => !new URL(window.location.href).searchParams.has('year'), undefined, { timeout: 3000 })
+			await page.click('button[data-next-reading-toggle]')
+			await page.locator('[data-next-reading-panel]').waitFor({ state: 'visible', timeout: 3000 })
+			const nextPanelVisible = await page.locator('[data-next-reading-panel]').isVisible()
+			await page.click('[data-next-reading-close]')
+			await page.locator('[data-next-reading-panel]').waitFor({ state: 'detached', timeout: 3000 })
+			if (year2026Pressed !== 'true' || year2026Items < 3 || !nextPanelVisible)
+				failures.push(`/archive year filter or next-reading panel failed: pressed=${year2026Pressed} items=${year2026Items} nextVisible=${nextPanelVisible}`)
+
 			await page.emulateMedia({ media: 'print' })
 			const archiveFilterPrintDisplay = await page.evaluate(() => getComputedStyle(document.querySelector('.archive-filter-bar')).display)
 			await page.emulateMedia({ media: 'screen' })
@@ -1011,6 +1026,15 @@ async function main() {
 			await page.click('button[data-notebook-toggle]')
 			await page.locator('[data-notebook-panel]').waitFor({ state: 'detached', timeout: 3000 })
 
+			// Populated Next Reading Queue after bookmarking /2026/10005-blog-giscus-comment
+			await page.click('button[data-next-reading-toggle]')
+			await page.locator('[data-next-reading-panel]').waitFor({ state: 'visible', timeout: 3000 })
+			const nextItemsPopulated = await page.locator('[data-next-reading-item]').count()
+			await page.click('[data-next-reading-close]')
+			await page.locator('[data-next-reading-panel]').waitFor({ state: 'detached', timeout: 3000 })
+			if (nextItemsPopulated < 1)
+				failures.push(`/archive populated next-reading queue expected >= 1 item, got ${nextItemsPopulated}`)
+
 			await page.click('button[data-archive-bookmarks]')
 			await page.click('.archive-reset-btn')
 			await page.waitForFunction(() => document.querySelectorAll('.archive-list .article-item').length >= 3, undefined, { timeout: 5000 })
@@ -1027,6 +1051,37 @@ async function main() {
 				failures.push(`ArticleActions notes state did not sync after /archive notebook delete: btn="${notesBtnAfterArchiveDelete}"`)
 			await page.click('.article-actions button[data-action-bookmark]')
 			const bmPressedAfter = await page.locator('.article-actions button[data-action-bookmark]').getAttribute('aria-pressed')
+
+			// Article keyboard shortcuts E2E: b (bookmark toggle), n (notes toggle), ? (help dialog), Esc (close) — ignored inside textarea
+			await page.keyboard.press('b')
+			const bmAfterKeyB = await page.locator('.article-actions button[data-action-bookmark]').getAttribute('aria-pressed')
+			await page.keyboard.press('b')
+			const bmRestoredKeyB = await page.locator('.article-actions button[data-action-bookmark]').getAttribute('aria-pressed')
+			await page.keyboard.press('n')
+			await page.locator('[data-notes-panel]').waitFor({ state: 'visible', timeout: 3000 })
+			await page.locator('[data-notes-input]').focus()
+			await page.keyboard.type('bn?')
+			const notesDraftWhileFocused = await page.locator('[data-notes-input]').inputValue()
+			const helpWhileInputFocused = await page.locator('[data-shortcuts-dialog]').count()
+			await page.locator('[data-notes-input]').fill('')
+			await page.locator('[data-notes-input]').evaluate(el => el.blur())
+			await page.keyboard.press('n')
+			await page.locator('[data-notes-panel]').waitFor({ state: 'detached', timeout: 3000 })
+			await page.keyboard.press('?')
+			await page.locator('[data-shortcuts-dialog]').waitFor({ state: 'visible', timeout: 3000 })
+			const helpDialogRole = await page.locator('[data-shortcuts-dialog]').getAttribute('role')
+			await page.keyboard.press('Escape')
+			await page.locator('[data-shortcuts-dialog]').waitFor({ state: 'detached', timeout: 3000 })
+			if (
+				bmAfterKeyB !== 'true'
+				|| bmRestoredKeyB !== 'false'
+				|| notesDraftWhileFocused !== 'bn?'
+				|| helpWhileInputFocused !== 0
+				|| helpDialogRole !== 'dialog'
+			) {
+				failures.push(`Article keyboard shortcuts E2E failed: b=${bmAfterKeyB}/${bmRestoredKeyB} draft="${notesDraftWhileFocused}" helpInInput=${helpWhileInputFocused} role=${helpDialogRole}`)
+			}
+
 			page.off('request', onBookmarkReq)
 			if (bmPressedAfter !== 'false' || bookmarkWasmHits > 0)
 				failures.push(`Bookmark unbookmark/WASM check failed: pressedAfter=${bmPressedAfter} wasmHits=${bookmarkWasmHits}`)
