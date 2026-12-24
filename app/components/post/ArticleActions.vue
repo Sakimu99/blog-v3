@@ -3,6 +3,7 @@ import type { BookmarkEntry } from '~~/shared/utils/bookmarks'
 import type { CitationFormat } from '~~/shared/utils/citation'
 import type { ReaderFontSize, ReaderLineHeight } from '~~/shared/utils/reader-prefs'
 import type { ReadingHistoryEntry } from '~~/shared/utils/reading-history'
+import type { ReadingNoteEntry } from '~~/shared/utils/reading-notes'
 import {
 	getSafeLocalStorage,
 	isBookmarked,
@@ -33,6 +34,16 @@ import {
 	tryReadReadingHistory,
 	writeReadingHistory,
 } from '~~/shared/utils/reading-history'
+import {
+	countNoteChars,
+	deleteReadingNote,
+	getReadingNoteByPath,
+	MAX_NOTE_CHARS,
+	tryReadReadingNotes,
+	upsertReadingNote,
+	writeReadingNotes,
+} from '~~/shared/utils/reading-notes'
+import { formatArticleNoteMarkdown } from '~/utils/readingNotes'
 
 const props = defineProps<{
 	title?: string
@@ -52,7 +63,14 @@ const bookmarks = useState<BookmarkEntry[]>('reader-bookmarks', () => [])
 const bookmarksSessionFallback = useState<boolean>('reader-bookmarks-session-fallback', () => false)
 const historyEntries = useState<ReadingHistoryEntry[]>('reader-history', () => [])
 const historySessionFallback = useState<boolean>('reader-history-session-fallback', () => false)
+const readingNotes = useState<ReadingNoteEntry[]>('reader-notes', () => [])
+const notesSessionFallback = useState<boolean>('reader-notes-session-fallback', () => false)
 const bookmarked = computed(() => isBookmarked(bookmarks.value, props.path))
+const savedNote = computed(() => getReadingNoteByPath(readingNotes.value, props.path))
+const hasSavedNote = computed(() => Boolean(savedNote.value?.content))
+const showNotes = ref(false)
+const noteDraft = ref('')
+const noteCharCount = computed(() => countNoteChars(noteDraft.value))
 const showCitation = ref(false)
 const citationFormat = ref<CitationFormat>('markdown')
 const citationBundle = computed(() => buildArticleCitations({
@@ -180,6 +198,84 @@ function handlePrint() {
 		window.print()
 }
 
+function toggleNotesPanel() {
+	showNotes.value = !showNotes.value
+	if (showNotes.value)
+		noteDraft.value = savedNote.value?.content ?? ''
+}
+
+function handleSaveNote() {
+	const storage = getSafeLocalStorage()
+	let baseEntries = readingNotes.value
+	if (!notesSessionFallback.value) {
+		const readResult = tryReadReadingNotes(storage)
+		if (readResult.ok)
+			baseEntries = readResult.entries
+		else
+			notesSessionFallback.value = true
+	}
+	const next = upsertReadingNote(baseEntries, {
+		path: props.path,
+		title: props.title,
+		content: noteDraft.value,
+	})
+	readingNotes.value = next.entries
+	const persisted = writeReadingNotes(next.entries, storage)
+	notesSessionFallback.value = !persisted
+	if (next.saved) {
+		noteDraft.value = getReadingNoteByPath(next.entries, props.path)?.content ?? ''
+		showStatus(persisted ? '学习笔记已保存到本地' : '学习笔记已保存（浏览器存储受限，仅本次会话有效）')
+	}
+	else if (next.removed) {
+		noteDraft.value = ''
+		showStatus('学习笔记已清空')
+	}
+	else {
+		showStatus('请输入笔记内容后再保存')
+	}
+}
+
+function handleClearNote() {
+	const storage = getSafeLocalStorage()
+	let baseEntries = readingNotes.value
+	if (!notesSessionFallback.value) {
+		const readResult = tryReadReadingNotes(storage)
+		if (readResult.ok)
+			baseEntries = readResult.entries
+		else
+			notesSessionFallback.value = true
+	}
+	const next = deleteReadingNote(baseEntries, props.path)
+	readingNotes.value = next.entries
+	const persisted = writeReadingNotes(next.entries, storage)
+	notesSessionFallback.value = !persisted
+	noteDraft.value = ''
+	showStatus(next.removed ? '已清空本文学习笔记' : '已清空当前草稿')
+}
+
+async function handleCopyNoteMarkdown() {
+	const md = formatArticleNoteMarkdown({
+		title: props.title,
+		path: props.path,
+		content: noteDraft.value || savedNote.value?.content || '',
+		siteOrigin: appConfig.url,
+	})
+	if (!md) {
+		showStatus('暂无可复制的笔记内容')
+		return
+	}
+	const ok = await copyText(md)
+	showStatus(ok ? '已复制笔记 Markdown' : '复制失败，请手动复制笔记内容')
+}
+
+watch(
+	() => props.path,
+	() => {
+		showNotes.value = false
+		noteDraft.value = savedNote.value?.content ?? ''
+	},
+)
+
 function handleToggleBookmark() {
 	const storage = getSafeLocalStorage()
 	let baseEntries = bookmarks.value
@@ -285,6 +381,14 @@ onMounted(() => {
 		else
 			bookmarksSessionFallback.value = true
 	}
+	if (!notesSessionFallback.value) {
+		const notesResult = tryReadReadingNotes(storage)
+		if (notesResult.ok)
+			readingNotes.value = notesResult.entries
+		else
+			notesSessionFallback.value = true
+	}
+	noteDraft.value = savedNote.value?.content ?? ''
 	latestProgressPct = computeCurrentScrollPct()
 	flushReadingHistory(latestProgressPct)
 	window.addEventListener('scroll', onHistoryScroll, { passive: true })
@@ -400,12 +504,81 @@ onBeforeUnmount(() => {
 		<button
 			type="button"
 			class="action-btn"
+			:class="{ active: showNotes || hasSavedNote }"
+			data-action-notes
+			:aria-expanded="showNotes"
+			aria-controls="article-notes-panel"
+			@click="toggleNotesPanel"
+		>
+			<Icon :name="hasSavedNote ? 'tabler:notebook' : 'tabler:notes'" aria-hidden="true" />
+			<span>{{ hasSavedNote ? '笔记 · 已记' : '笔记' }}</span>
+		</button>
+		<button
+			type="button"
+			class="action-btn"
 			data-action-print
 			@click="handlePrint"
 		>
 			<Icon name="tabler:printer" aria-hidden="true" />
 			<span>打印</span>
 		</button>
+	</div>
+
+	<div
+		v-if="showNotes"
+		id="article-notes-panel"
+		class="notes-panel"
+		data-notes-panel
+	>
+		<div class="notes-header">
+			<label class="notes-label" for="article-note-input">
+				本文学习笔记（仅存本机浏览器，支持归档页一键备份与清单导出）
+			</label>
+			<span class="notes-counter" data-notes-counter>
+				{{ noteCharCount }} / {{ MAX_NOTE_CHARS }}
+			</span>
+		</div>
+		<textarea
+			id="article-note-input"
+			v-model="noteDraft"
+			class="notes-textarea"
+			:maxlength="MAX_NOTE_CHARS"
+			rows="4"
+			spellcheck="false"
+			placeholder="记录核心结论、关键命令或后续待办…"
+			data-notes-input
+		/>
+		<div class="notes-actions">
+			<button
+				type="button"
+				class="action-btn active"
+				data-notes-save
+				@click="handleSaveNote"
+			>
+				<Icon name="tabler:device-floppy" aria-hidden="true" />
+				<span>保存笔记</span>
+			</button>
+			<button
+				type="button"
+				class="action-btn"
+				data-notes-copy
+				:disabled="!noteDraft.trim() && !hasSavedNote"
+				@click="handleCopyNoteMarkdown"
+			>
+				<Icon name="tabler:markdown" aria-hidden="true" />
+				<span>复制笔记 Markdown</span>
+			</button>
+			<button
+				type="button"
+				class="action-btn"
+				data-notes-clear
+				:disabled="!noteDraft.trim() && !hasSavedNote"
+				@click="handleClearNote"
+			>
+				<Icon name="tabler:trash" aria-hidden="true" />
+				<span>清空笔记</span>
+			</button>
+		</div>
 	</div>
 
 	<div
@@ -575,5 +748,59 @@ onBeforeUnmount(() => {
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
 	color: var(--c-text-1);
+}
+
+.notes-panel {
+	display: flex;
+	flex-basis: 100%;
+	flex-direction: column;
+	gap: 0.5rem;
+	min-width: 0;
+	padding-top: 0.5rem;
+	border-top: 1px dashed var(--c-border);
+}
+
+.notes-header {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.35rem 0.75rem;
+}
+
+.notes-label {
+	font-size: 0.76rem;
+	font-weight: 600;
+	color: var(--c-text-2);
+}
+
+.notes-counter {
+	font-family: var(--font-monospace);
+	font-size: 0.74rem;
+	color: var(--c-text-3);
+}
+
+.notes-textarea {
+	width: 100%;
+	min-height: 5.5rem;
+	padding: 0.55rem 0.7rem;
+	border: 1px solid var(--c-border);
+	border-radius: 0.55rem;
+	background-color: var(--c-bg-1);
+	font-size: 0.82rem;
+	line-height: 1.6;
+	color: var(--c-text-1);
+	resize: vertical;
+
+	&:focus-visible {
+		border-color: var(--c-primary);
+	}
+}
+
+.notes-actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.4rem;
 }
 </style>

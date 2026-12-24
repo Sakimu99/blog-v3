@@ -1,9 +1,11 @@
 import type { BookmarkEntry } from './bookmarks'
 import type { ReaderFontSize, ReaderLineHeight } from './reader-prefs'
 import type { ReadingHistoryEntry } from './reading-history'
+import type { ReadingNoteEntry } from './reading-notes'
 import { sanitizeBookmarksList } from './bookmarks'
 import { normalizeReaderFontSize, normalizeReaderLineHeight } from './reader-prefs'
 import { sanitizeReadingHistoryList } from './reading-history'
+import { sanitizeReadingNotesList } from './reading-notes'
 
 export const READER_BACKUP_FORMAT = 'blog-reader-backup-1' as const
 export const MAX_READER_BACKUP_BYTES = 65_536
@@ -15,6 +17,7 @@ export interface ReaderBackupPayload {
 	lineHeight: ReaderLineHeight
 	bookmarks: BookmarkEntry[]
 	history: ReadingHistoryEntry[]
+	notes: ReadingNoteEntry[]
 }
 
 export interface ReaderBackupInput {
@@ -22,6 +25,7 @@ export interface ReaderBackupInput {
 	lineHeight?: unknown
 	bookmarks?: unknown
 	history?: unknown
+	notes?: unknown
 	exportedAt?: number
 }
 
@@ -31,6 +35,7 @@ export type ReaderBackupParseResult
 		data: ReaderBackupPayload
 		droppedBookmarks: number
 		droppedHistory: number
+		droppedNotes: number
 	}
 	| {
 		ok: false
@@ -57,6 +62,7 @@ export function serializeReaderBackup(input: ReaderBackupInput = {}): string {
 		lineHeight: normalizeReaderLineHeight(input.lineHeight),
 		bookmarks: sanitizeBookmarksList(input.bookmarks ?? []),
 		history: sanitizeReadingHistoryList(input.history ?? []),
+		notes: sanitizeReadingNotesList(input.notes ?? []),
 	}
 	return JSON.stringify(payload, null, 2)
 }
@@ -94,6 +100,7 @@ export function parseReaderBackup(rawJson: unknown): ReaderBackupParseResult {
 		lineHeight?: unknown
 		bookmarks?: unknown
 		history?: unknown
+		notes?: unknown
 	}
 
 	if (record.format !== READER_BACKUP_FORMAT)
@@ -105,10 +112,15 @@ export function parseReaderBackup(rawJson: unknown): ReaderBackupParseResult {
 	if (record.history !== undefined && !Array.isArray(record.history))
 		return { ok: false, error: '备份字段 history 必须是数组。' }
 
+	if (record.notes !== undefined && !Array.isArray(record.notes))
+		return { ok: false, error: '备份字段 notes 必须是数组。' }
+
 	const rawBookmarks = Array.isArray(record.bookmarks) ? record.bookmarks : []
 	const rawHistory = Array.isArray(record.history) ? record.history : []
+	const rawNotes = Array.isArray(record.notes) ? record.notes : []
 	const bookmarks = sanitizeBookmarksList(rawBookmarks)
 	const history = sanitizeReadingHistoryList(rawHistory)
+	const notes = sanitizeReadingNotesList(rawNotes)
 
 	return {
 		ok: true,
@@ -119,8 +131,10 @@ export function parseReaderBackup(rawJson: unknown): ReaderBackupParseResult {
 			lineHeight: normalizeReaderLineHeight(record.lineHeight),
 			bookmarks,
 			history,
+			notes,
 		},
 		droppedBookmarks: Math.max(0, rawBookmarks.length - bookmarks.length),
 		droppedHistory: Math.max(0, rawHistory.length - history.length),
+		droppedNotes: Math.max(0, rawNotes.length - notes.length),
 	}
 }

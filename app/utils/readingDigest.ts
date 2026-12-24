@@ -1,7 +1,10 @@
 import type { ReadingHistoryEntry } from '~~/shared/utils/reading-history'
+import type { ReadingNoteEntry } from '~~/shared/utils/reading-notes'
 import { buildCanonicalArticleUrl, escapeMarkdownLinkLabel } from '~~/shared/utils/reader-prefs'
 import { clampProgressPct, formatReadingProgressLabel, normalizeHistoryPath } from '~~/shared/utils/reading-history'
 import { estimateMinutesFromWords } from '~~/shared/utils/reading-meta'
+import { normalizeNotePath } from '~~/shared/utils/reading-notes'
+import { buildReadingNoteExcerpt } from './readingNotes'
 
 export type ArchiveReadingState = 'all' | 'bookmarked' | 'in-progress' | 'completed' | 'unread'
 export type ArchiveDurationFilter = 'all' | 'quick' | 'deep'
@@ -51,6 +54,7 @@ export interface ReadingListMarkdownOptions {
 	filterSummary?: string
 	bookmarkedPaths?: ReadonlySet<string>
 	historyEntries?: readonly ReadingHistoryEntry[]
+	notesEntries?: readonly ReadingNoteEntry[]
 	maxItems?: number
 }
 
@@ -174,6 +178,15 @@ export function buildReadingListMarkdown(
 	const filterSummary = escapeInlineText(options.filterSummary || '', 160)
 	const bookmarked = options.bookmarkedPaths ?? new Set<string>()
 	const historyMap = buildHistoryProgressMap(options.historyEntries ?? [])
+	const notesMap = new Map<string, string>()
+	for (const entry of options.notesEntries ?? []) {
+		const normNotePath = normalizeNotePath(entry?.path)
+		if (!normNotePath || notesMap.has(normNotePath))
+			continue
+		const excerpt = buildReadingNoteExcerpt(entry.content)
+		if (excerpt)
+			notesMap.set(normNotePath, excerpt)
+	}
 
 	const lines: string[] = [
 		`# ${siteTitle} · 个人阅读清单`,
@@ -220,6 +233,9 @@ export function buildReadingListMarkdown(
 
 		const suffix = metaBadges.length > 0 ? ` — ${metaBadges.join(' · ')}` : ''
 		lines.push(`${i + 1}. [${safeLabel}](${safeUrl})${suffix}`)
+		const noteExcerpt = normPath ? notesMap.get(normPath) : undefined
+		if (noteExcerpt)
+			lines.push(`   > 笔记：${noteExcerpt}`)
 	}
 
 	return {
