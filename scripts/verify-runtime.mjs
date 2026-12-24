@@ -15,6 +15,7 @@ const publicDir = resolve(process.argv[2] || '.output/public')
 const routes = [
 	'/',
 	'/archive',
+	'/tags',
 	'/link',
 	'/tools',
 	'/servers',
@@ -1085,6 +1086,49 @@ async function main() {
 			page.off('request', onBookmarkReq)
 			if (bmPressedAfter !== 'false' || bookmarkWasmHits > 0)
 				failures.push(`Bookmark unbookmark/WASM check failed: pressedAfter=${bmPressedAfter} wasmHits=${bookmarkWasmHits}`)
+
+			// Copy Markdown TOC outline button E2E on article with >=2 headings
+			const outlineBtn = page.locator('[data-action-copy-outline]')
+			const outlineBtnCount = await outlineBtn.count()
+			if (outlineBtnCount !== 1) {
+				failures.push(`Article copy-outline button missing on 10005 (count=${outlineBtnCount})`)
+			}
+			else {
+				await outlineBtn.click()
+				await page.waitForTimeout(100)
+				const outlineStatus = (await page.locator('.article-actions [role="status"][aria-live="polite"]').textContent())?.trim() || ''
+				if (!outlineStatus.includes('已复制目录大纲'))
+					failures.push(`Article copy-outline status failed: got "${outlineStatus}"`)
+			}
+
+			// /tags knowledge explorer E2E: search filter, empty reset, 3 sort pills, reading coverage & archive link
+			await page.goto(`${origin}/tags`, { waitUntil: 'networkidle' })
+			await page.waitForTimeout(150)
+			const initialTagRows = await page.locator('[data-tag-explorer-grid] [data-tag-row]').count()
+			const firstTagHref = await page.locator('[data-tag-explorer-grid] [data-tag-link]').first().getAttribute('href')
+			await page.locator('[data-tag-sort="recent"]').click()
+			const recentPressed = await page.locator('[data-tag-sort="recent"]').getAttribute('aria-pressed')
+			await page.locator('[data-tag-sort="duration"]').click()
+			const durationPressed = await page.locator('[data-tag-sort="duration"]').getAttribute('aria-pressed')
+			await page.locator('[data-tag-sort="count"]').click()
+			await page.fill('[data-tag-search]', 'zzzz-no-such-tag-r83')
+			const emptyTagCount = await page.locator('[data-tag-explorer-grid] [data-tag-row]').count()
+			await page.locator('[data-tag-explorer-reset]').click()
+			const restoredTagRows = await page.locator('[data-tag-explorer-grid] [data-tag-row]').count()
+			const tagsStatusText = (await page.locator('[data-tag-explorer-status]').textContent())?.trim() || ''
+			if (
+				initialTagRows < 1
+				|| !firstTagHref?.startsWith('/archive?tag=')
+				|| recentPressed !== 'true'
+				|| durationPressed !== 'true'
+				|| emptyTagCount !== 0
+				|| restoredTagRows !== initialTagRows
+				|| !tagsStatusText.includes(`当前显示 ${initialTagRows} / ${initialTagRows}`)
+			) {
+				failures.push(`/tags explorer E2E failed: init=${initialTagRows} href=${firstTagHref} recent=${recentPressed} dur=${durationPressed} empty=${emptyTagCount} restored=${restoredTagRows} status="${tagsStatusText}"`)
+			}
+			await page.goto(`${origin}/2026/10005-blog-giscus-comment`, { waitUntil: 'networkidle' })
+			await page.waitForTimeout(150)
 			const headingCopyBtn = page.locator('article :is(h2, h3) button.heading-copy-btn[type="button"]').first()
 			const headingLabelBefore = await headingCopyBtn.getAttribute('aria-label')
 			await headingCopyBtn.click()
@@ -1161,6 +1205,8 @@ async function main() {
 			})
 			await page.goto(`${origin}/`, { waitUntil: 'networkidle' })
 			for (const [sel, expected] of [
+				['a[href="/archive"]', '/archive'],
+				['a[href="/tags"]', '/tags'],
 				['a[href="/archive"]', '/archive'],
 				['a[href="/2026/10005-blog-giscus-comment"]', '/2026/10005-blog-giscus-comment'],
 				['nav.surround-post a[href="/2026/10004-weixin-hermes-bot"]', '/2026/10004-weixin-hermes-bot'],

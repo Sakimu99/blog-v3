@@ -265,6 +265,7 @@ ${packageJson.homepage}
 				links: [
 					{ title: 'Home', href: blogConfig.url, description: blogConfig.description },
 					{ title: 'Archive', href: new URL('/archive', blogConfig.url).href, description: 'Chronological archive of all published posts' },
+					{ title: 'Tags', href: new URL('/tags', blogConfig.url).href, description: 'Interactive tag knowledge explorer with local reading coverage' },
 					{ title: 'Atom Feed', href: new URL('/atom.xml', blogConfig.url).href, description: 'Atom 1.0 syndication feed' },
 					{ title: 'JSON Feed', href: new URL('/feed.json', blogConfig.url).href, description: 'JSON Feed 1.1 syndication feed' },
 					{ title: 'Sitemap', href: new URL('/sitemap.xml', blogConfig.url).href, description: 'XML sitemap of indexable pages' },
@@ -313,6 +314,7 @@ ${packageJson.homepage}
 			? [
 					{ loc: '/', lastmod: latestPostDate },
 					{ loc: '/archive', lastmod: latestPostDate },
+					{ loc: '/tags', lastmod: latestPostDate },
 				]
 			: [],
 	},

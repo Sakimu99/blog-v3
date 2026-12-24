@@ -4,6 +4,7 @@ import type { CitationFormat } from '~~/shared/utils/citation'
 import type { ReaderFontSize, ReaderLineHeight } from '~~/shared/utils/reader-prefs'
 import type { ReadingHistoryEntry } from '~~/shared/utils/reading-history'
 import type { ReadingNoteEntry } from '~~/shared/utils/reading-notes'
+import type { ArticleOutlineHeading } from '~/utils/articleOutline'
 import {
 	getSafeLocalStorage,
 	isBookmarked,
@@ -43,6 +44,11 @@ import {
 	upsertReadingNote,
 	writeReadingNotes,
 } from '~~/shared/utils/reading-notes'
+import {
+	buildArticleOutlineMarkdown,
+	flattenArticleHeadings,
+	MIN_OUTLINE_HEADINGS,
+} from '~/utils/articleOutline'
 import { formatArticleNoteMarkdown } from '~/utils/readingNotes'
 
 const props = defineProps<{
@@ -50,6 +56,7 @@ const props = defineProps<{
 	path?: string
 	date?: string
 	author?: string
+	tocLinks?: readonly ArticleOutlineHeading[]
 }>()
 
 const appConfig = useAppConfig()
@@ -85,6 +92,8 @@ const citationBundle = computed(() => buildArticleCitations({
 	siteName: appConfig.title,
 }))
 const activeCitationText = computed(() => citationBundle.value[citationFormat.value])
+const outlineHeadings = computed(() => flattenArticleHeadings(props.tocLinks))
+const hasOutline = computed(() => outlineHeadings.value.length >= MIN_OUTLINE_HEADINGS)
 const statusMessage = ref('')
 let statusTimer: ReturnType<typeof setTimeout> | undefined
 let historyTimer: ReturnType<typeof setTimeout> | undefined
@@ -188,6 +197,17 @@ async function handleCopyMarkdown() {
 	const citation = buildMarkdownCitation(props.title || '', props.path || '/', appConfig.url)
 	const ok = await copyText(citation)
 	showStatus(ok ? '已复制 Markdown 引用' : '复制失败，请稍后重试')
+}
+
+async function handleCopyOutline() {
+	const url = buildCanonicalArticleUrl(props.path || '/', appConfig.url)
+	const markdown = buildArticleOutlineMarkdown(props.title || '', url, props.tocLinks)
+	if (!markdown) {
+		showStatus('当前文章暂无可复制的目录大纲')
+		return
+	}
+	const ok = await copyText(markdown)
+	showStatus(ok ? `已复制目录大纲（${outlineHeadings.value.length} 节）` : '复制失败，请稍后重试')
 }
 
 async function handleCopyCitation() {
@@ -566,6 +586,16 @@ onBeforeUnmount(() => {
 		>
 			<Icon name="tabler:markdown" aria-hidden="true" />
 			<span>复制 Markdown</span>
+		</button>
+		<button
+			v-if="hasOutline"
+			type="button"
+			class="action-btn"
+			data-action-copy-outline
+			@click="handleCopyOutline"
+		>
+			<Icon name="tabler:list-tree" aria-hidden="true" />
+			<span>复制大纲</span>
 		</button>
 		<button
 			type="button"
