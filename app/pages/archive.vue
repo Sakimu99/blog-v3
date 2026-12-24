@@ -59,6 +59,10 @@ import {
 	filterArticlesByYear,
 	normalizeArchiveYearParam,
 } from '~/utils/readingRecommendations'
+import {
+	computeReadingStreakHeatmap,
+	formatReadingHeatmapCellLabel,
+} from '~/utils/readingStreak'
 
 const appConfig = useAppConfig()
 useSeoMeta({
@@ -115,6 +119,7 @@ const digestStatus = ref('')
 const showNotebookPanel = ref(false)
 const showInsightsPanel = ref(false)
 const showNextReadingPanel = ref(false)
+const heatmapNowMs = ref<number>(Date.now())
 const notebookQuery = ref('')
 const notebookStatus = ref('')
 let backupTimer: ReturnType<typeof setTimeout> | undefined
@@ -206,6 +211,10 @@ const archiveInsights = computed(() => computeArchiveInsights(listFiltered.value
 	bookmarks: bookmarks.value,
 	readingHistory: historyEntries.value,
 	notesEntries: readingNotes.value,
+}))
+
+const readingStreak = computed(() => computeReadingStreakHeatmap(historyEntries.value, {
+	nowMs: heatmapNowMs.value,
 }))
 
 const nextReadingQueue = computed(() => buildNextReadingQueue(listSorted.value, {
@@ -350,6 +359,8 @@ function toggleNotebookPanel() {
 }
 
 function toggleInsightsPanel() {
+	if (!showInsightsPanel.value)
+		heatmapNowMs.value = Date.now()
 	showInsightsPanel.value = !showInsightsPanel.value
 }
 
@@ -420,6 +431,7 @@ function handleDownloadNotebook() {
 }
 
 function handleClearHistory() {
+	heatmapNowMs.value = Date.now()
 	historyEntries.value = []
 	const persisted = writeReadingHistory([], getSafeLocalStorage())
 	historySessionFallback.value = !persisted
@@ -500,6 +512,7 @@ function handleApplyBackup() {
 		return
 	}
 	const storage = getSafeLocalStorage()
+	heatmapNowMs.value = Date.now()
 	bookmarks.value = parsed.data.bookmarks
 	historyEntries.value = parsed.data.history
 	readingNotes.value = parsed.data.notes
@@ -534,6 +547,7 @@ function handleApplyBackup() {
 }
 
 onMounted(() => {
+	heatmapNowMs.value = Date.now()
 	const storage = getSafeLocalStorage()
 	if (!bookmarksSessionFallback.value) {
 		const readResult = tryReadBookmarks(storage)
@@ -1248,6 +1262,51 @@ function getArticleYear(article: ArticleProps) {
 			/>
 		</div>
 
+		<div class="archive-streak-card" data-insights-heatmap>
+			<div class="archive-streak-head">
+				<h3 class="archive-insights-subhead">
+					近 {{ readingStreak.days }} 天阅读活跃热力图
+				</h3>
+				<div class="archive-streak-metrics">
+					<span class="archive-streak-chip" data-streak-current>当前连击 {{ readingStreak.currentStreakDays }} 天</span>
+					<span class="archive-streak-chip" data-streak-longest>最长连击 {{ readingStreak.longestStreakDays }} 天</span>
+					<span class="archive-streak-chip" data-streak-7d>近 7 日活跃 {{ readingStreak.activeDaysLast7 }} 天</span>
+					<span class="archive-streak-chip" data-streak-finished>28 天完读 {{ readingStreak.finishedLast28 }} 篇</span>
+				</div>
+			</div>
+			<div
+				class="archive-heatmap-grid"
+				role="list"
+				aria-label="近 28 天每日阅读活跃热力图"
+			>
+				<span
+					v-for="cell in readingStreak.cells"
+					:key="cell.dateKey"
+					role="listitem"
+					class="archive-heatmap-cell"
+					:class="[`level-${cell.level}`, { 'is-today': cell.isToday }]"
+					:data-heatmap-cell="cell.dateKey"
+					:data-heatmap-level="cell.level"
+					:title="formatReadingHeatmapCellLabel(cell)"
+					:aria-label="formatReadingHeatmapCellLabel(cell)"
+				/>
+			</div>
+			<div class="archive-heatmap-foot">
+				<span class="archive-heatmap-range">
+					{{ readingStreak.cells[0]?.shortLabel }} — {{ readingStreak.cells[readingStreak.cells.length - 1]?.shortLabel }} · 28 天活跃 {{ readingStreak.activeDaysLast28 }} 天（{{ readingStreak.activeRatePct }}%）
+				</span>
+				<span class="archive-heatmap-legend" aria-hidden="true">
+					<span>少</span>
+					<span class="archive-heatmap-swatch level-0" />
+					<span class="archive-heatmap-swatch level-1" />
+					<span class="archive-heatmap-swatch level-2" />
+					<span class="archive-heatmap-swatch level-3" />
+					<span class="archive-heatmap-swatch level-4" />
+					<span>多</span>
+				</span>
+			</div>
+		</div>
+
 		<div v-if="archiveInsights.totalArticles > 0" class="archive-insights-columns">
 			<div class="archive-insights-col">
 				<h3 class="archive-insights-subhead">
@@ -1845,6 +1904,143 @@ function getArticleYear(article: ArticleProps) {
 	transition: width 0.2s ease;
 }
 
+.archive-streak-card {
+	display: flex;
+	flex-direction: column;
+	gap: 0.5rem;
+	min-width: 0;
+	padding: 0.65rem 0.75rem;
+	border: 1px solid var(--c-border);
+	border-radius: 0.65rem;
+	background-color: var(--c-bg-1);
+}
+
+.archive-streak-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.4rem 0.65rem;
+	min-width: 0;
+}
+
+.archive-streak-metrics {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.35rem;
+	min-width: 0;
+}
+
+.archive-streak-chip {
+	padding: 0.1rem 0.45rem;
+	border-radius: 999px;
+	background-color: var(--c-bg-soft);
+	font-size: 0.72rem;
+	font-variant-numeric: tabular-nums;
+	color: var(--c-text-2);
+}
+
+.archive-heatmap-grid {
+	display: grid;
+	grid-template-columns: repeat(14, minmax(0, 1fr));
+	gap: 0.3rem;
+	min-width: 0;
+
+	@media (max-width: $breakpoint-mobile) {
+		grid-template-columns: repeat(7, minmax(0, 1fr));
+	}
+}
+
+.archive-heatmap-cell {
+	display: block;
+	aspect-ratio: 1;
+	min-height: 0.85rem;
+	border: 1px solid var(--c-border);
+	border-radius: 0.28rem;
+	background-color: var(--c-bg-soft);
+
+	&.level-1 {
+		border-color: transparent;
+		background-color: var(--c-primary-soft);
+		background-color: color-mix(in srgb, var(--c-primary) 26%, var(--c-bg-soft));
+	}
+
+	&.level-2 {
+		border-color: transparent;
+		background-color: var(--c-primary-soft);
+		background-color: color-mix(in srgb, var(--c-primary) 50%, var(--c-bg-soft));
+	}
+
+	&.level-3 {
+		border-color: transparent;
+		background-color: var(--c-primary);
+		background-color: color-mix(in srgb, var(--c-primary) 76%, var(--c-bg-soft));
+	}
+
+	&.level-4 {
+		border-color: transparent;
+		background-color: var(--c-primary);
+	}
+
+	&.is-today {
+		box-shadow: 0 0 0 1.5px var(--c-primary);
+	}
+}
+
+.archive-heatmap-foot {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.35rem 0.65rem;
+	font-size: 0.72rem;
+	font-variant-numeric: tabular-nums;
+	color: var(--c-text-3);
+}
+
+.archive-heatmap-range {
+	min-width: 0;
+}
+
+.archive-heatmap-legend {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.22rem;
+}
+
+.archive-heatmap-swatch {
+	display: inline-block;
+	width: 0.65rem;
+	height: 0.65rem;
+	border: 1px solid var(--c-border);
+	border-radius: 0.18rem;
+	background-color: var(--c-bg-soft);
+
+	&.level-1 {
+		border-color: transparent;
+		background-color: var(--c-primary-soft);
+		background-color: color-mix(in srgb, var(--c-primary) 26%, var(--c-bg-soft));
+	}
+
+	&.level-2 {
+		border-color: transparent;
+		background-color: var(--c-primary-soft);
+		background-color: color-mix(in srgb, var(--c-primary) 50%, var(--c-bg-soft));
+	}
+
+	&.level-3 {
+		border-color: transparent;
+		background-color: var(--c-primary);
+		background-color: color-mix(in srgb, var(--c-primary) 76%, var(--c-bg-soft));
+	}
+
+	&.level-4 {
+		border-color: transparent;
+		background-color: var(--c-primary);
+	}
+}
+
 .archive-insights-columns {
 	display: grid;
 	grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
@@ -1954,6 +2150,18 @@ function getArticleYear(article: ArticleProps) {
 		border-color: #CCC;
 		background: #FFF;
 		box-shadow: none;
+	}
+
+	.archive-streak-card {
+		break-inside: avoid;
+		border-color: #CCC;
+		background: #FFF;
+	}
+
+	.archive-heatmap-cell,
+	.archive-heatmap-swatch {
+		print-color-adjust: exact;
+		-webkit-print-color-adjust: exact;
 	}
 
 	.archive-insights-close {

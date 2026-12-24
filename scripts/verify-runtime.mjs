@@ -715,9 +715,14 @@ async function main() {
 			await page.locator('[data-insights-panel]').waitFor({ state: 'visible', timeout: 3000 })
 			const insightsYearRows = await page.locator('[data-insights-year]').count()
 			const insightsTagBtns = await page.locator('[data-insights-tag]').count()
+			const heatmapCellsInit = await page.locator('[data-insights-heatmap] [data-heatmap-cell]').count()
+			const heatmapA11yOk = await page.evaluate(() => {
+				const cells = Array.from(document.querySelectorAll('[data-insights-heatmap] [data-heatmap-cell]'))
+				return cells.length === 28 && cells.every(el => Boolean(el.getAttribute('title')) && Boolean(el.getAttribute('aria-label')))
+			})
 			const firstInsightsTag = await page.locator('[data-insights-tag]').first().getAttribute('data-insights-tag')
-			if (insightsYearRows < 1 || insightsTagBtns < 1 || !firstInsightsTag) {
-				failures.push(`/archive insights panel incomplete: years=${insightsYearRows} tags=${insightsTagBtns}`)
+			if (insightsYearRows < 1 || insightsTagBtns < 1 || !firstInsightsTag || heatmapCellsInit !== 28 || !heatmapA11yOk) {
+				failures.push(`/archive insights panel incomplete: years=${insightsYearRows} tags=${insightsTagBtns} heatmapCells=${heatmapCellsInit} heatmapA11y=${heatmapA11yOk}`)
 			}
 			else {
 				await page.locator('[data-insights-tag]').first().click()
@@ -937,6 +942,30 @@ async function main() {
 			if (!histClearStatus.includes('已清空'))
 				failures.push(`/archive reading history clear status missing: "${histClearStatus}"`)
 
+			// 28-day reading heatmap & streak live sync on /archive (after clear -> 0 streak; after backup restore -> populated)
+			await page.click('button[data-insights-toggle]')
+			await page.locator('[data-insights-heatmap]').waitFor({ state: 'visible', timeout: 3000 })
+			const heatmapClearedState = await page.evaluate(() => {
+				const cells = Array.from(document.querySelectorAll('[data-insights-heatmap] [data-heatmap-cell]'))
+				const last = cells.at(-1)
+				return {
+					count: cells.length,
+					todayLevel: last?.getAttribute('data-heatmap-level') ?? '',
+					streak: document.querySelector('[data-streak-current]')?.textContent?.trim() ?? '',
+					active7: document.querySelector('[data-streak-7d]')?.textContent?.trim() ?? '',
+					finished28: document.querySelector('[data-streak-finished]')?.textContent?.trim() ?? '',
+				}
+			})
+			if (
+				heatmapClearedState.count !== 28
+				|| heatmapClearedState.todayLevel !== '0'
+				|| heatmapClearedState.streak !== '当前连击 0 天'
+				|| heatmapClearedState.active7 !== '近 7 日活跃 0 天'
+				|| heatmapClearedState.finished28 !== '28 天完读 0 篇'
+			) {
+				failures.push(`/archive heatmap cleared state mismatch: ${JSON.stringify(heatmapClearedState)}`)
+			}
+
 			await page.evaluate(() => {
 				localStorage.removeItem('sakimu.reader.bookmarks')
 				localStorage.removeItem('sakimu.reader.history')
@@ -959,6 +988,28 @@ async function main() {
 				failures.push(`/archive backup preview mismatch: "${previewTxt}" (expected history=${expectedHistCount})`)
 			await page.click('[data-backup-apply]')
 			await page.locator('[data-archive-history]').waitFor({ state: 'visible', timeout: 5000 })
+			const heatmapRestoredState = await page.evaluate(() => {
+				const cells = Array.from(document.querySelectorAll('[data-insights-heatmap] [data-heatmap-cell]'))
+				const last = cells.at(-1)
+				return {
+					count: cells.length,
+					todayLevel: Number(last?.getAttribute('data-heatmap-level') ?? '0'),
+					streak: document.querySelector('[data-streak-current]')?.textContent?.trim() ?? '',
+					active7: document.querySelector('[data-streak-7d]')?.textContent?.trim() ?? '',
+					finished28: document.querySelector('[data-streak-finished]')?.textContent?.trim() ?? '',
+				}
+			})
+			if (
+				heatmapRestoredState.count !== 28
+				|| heatmapRestoredState.todayLevel < 1
+				|| heatmapRestoredState.streak !== '当前连击 1 天'
+				|| heatmapRestoredState.active7 !== '近 7 日活跃 1 天'
+				|| !heatmapRestoredState.finished28.includes('1 篇')
+			) {
+				failures.push(`/archive heatmap restored sync mismatch: ${JSON.stringify(heatmapRestoredState)}`)
+			}
+			await page.click('[data-insights-close]')
+			await page.locator('[data-insights-panel]').waitFor({ state: 'detached', timeout: 3000 })
 			const restoredFontPref = await page.evaluate(() => localStorage.getItem('sakimu.reader.fontSize'))
 			const restoredFontVar = await page.evaluate(() => document.documentElement.style.getPropertyValue('--article-font-size').trim())
 			const restoredLineHeightPref = await page.evaluate(() => localStorage.getItem('sakimu.reader.lineHeight'))
