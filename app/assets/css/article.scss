@@ -1,5 +1,6 @@
 .article {
 	margin: 1rem;
+	font-size: var(--article-font-size, 1rem);
 	line-height: 1.8;
 	color: var(--c-text-1);
 

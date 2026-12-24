@@ -698,6 +698,28 @@ async function main() {
 			const durationText = (await page.locator('.post-header .reading-duration').textContent())?.trim() || ''
 			if (!durationText.includes('分钟'))
 				failures.push(`PostHeader reading-duration badge missing: "${durationText}"`)
+
+			// Reader font-size preference bar + Markdown citation copy E2E
+			await page.click('.article-actions button[data-reader-font="large"]')
+			const largePressed = await page.locator('.article-actions button[data-reader-font="large"]').getAttribute('aria-pressed')
+			const fontCssVar = await page.evaluate(() => document.documentElement.style.getPropertyValue('--article-font-size').trim())
+			const savedFontPref = await page.evaluate(() => localStorage.getItem('sakimu.reader.fontSize'))
+			if (largePressed !== 'true' || fontCssVar !== '1.1rem' || savedFontPref !== 'large')
+				failures.push(`ArticleActions font-size toggle failed: pressed=${largePressed} var=${fontCssVar} saved=${savedFontPref}`)
+			await page.click('.article-actions button[data-reader-font="normal"]')
+
+			await page.click('.article-actions button[data-action-copy-md]')
+			await page.waitForTimeout(100)
+			const mdCopyStatus = (await page.locator('.article-actions [role="status"][aria-live="polite"]').textContent())?.trim() || ''
+			const copiedMd = await page.evaluate(() => navigator.clipboard.readText())
+			if (!mdCopyStatus.includes('Markdown') || !copiedMd.includes('](https://blog.sakimu.com/2026/10005-blog-giscus-comment)'))
+				failures.push(`ArticleActions Markdown citation copy failed: status="${mdCopyStatus}" clip="${copiedMd}"`)
+
+			await page.click('.article-actions button[data-action-copy-url]')
+			await page.waitForTimeout(100)
+			const urlCopyStatus = (await page.locator('.article-actions [role="status"][aria-live="polite"]').textContent())?.trim() || ''
+			if (!urlCopyStatus.includes('文章链接'))
+				failures.push(`ArticleActions URL copy failed: status="${urlCopyStatus}"`)
 			const headingCopyBtn = page.locator('article :is(h2, h3) button.heading-copy-btn[type="button"]').first()
 			const headingLabelBefore = await headingCopyBtn.getAttribute('aria-label')
 			await headingCopyBtn.click()
@@ -740,7 +762,7 @@ async function main() {
 
 			await page.emulateMedia({ media: 'print' })
 			const printCheck = await page.evaluate(() => {
-				const hidden = ['.site-scene', '#blog-sidebar', '#blog-aside', '#blog-panel', '.skip-link', '.blog-footer', '.z-comment', '.reading-progress', '.heading-copy-btn', '.related-posts', '.surround-post']
+				const hidden = ['.site-scene', '#blog-sidebar', '#blog-aside', '#blog-panel', '.skip-link', '.blog-footer', '.z-comment', '.reading-progress', '.article-actions', '.heading-copy-btn', '.related-posts', '.surround-post']
 				const visibleSelectors = hidden.filter((sel) => {
 					const el = document.querySelector(sel)
 					return el && getComputedStyle(el).display !== 'none'

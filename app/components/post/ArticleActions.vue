@@ -1,0 +1,244 @@
+<script setup lang="ts">
+import type { ReaderFontSize } from '~~/shared/utils/reader-prefs'
+import {
+	buildCanonicalArticleUrl,
+	buildMarkdownCitation,
+	getReaderFontSizeCssValue,
+	READER_FONT_SIZE_OPTIONS,
+	readReaderFontSize,
+	writeReaderFontSize,
+} from '~~/shared/utils/reader-prefs'
+
+const props = defineProps<{
+	title?: string
+	path?: string
+}>()
+
+const appConfig = useAppConfig()
+const fontSize = ref<ReaderFontSize>('normal')
+const statusMessage = ref('')
+let statusTimer: ReturnType<typeof setTimeout> | undefined
+
+function applyFontSizeCss(size: ReaderFontSize) {
+	if (typeof document === 'undefined')
+		return
+	document.documentElement.style.setProperty('--article-font-size', getReaderFontSizeCssValue(size))
+}
+
+function showStatus(msg: string) {
+	statusMessage.value = msg
+	if (statusTimer !== undefined)
+		clearTimeout(statusTimer)
+	statusTimer = setTimeout(() => {
+		statusMessage.value = ''
+		statusTimer = undefined
+	}, 2400)
+}
+
+function selectFontSize(size: ReaderFontSize) {
+	fontSize.value = size
+	applyFontSizeCss(size)
+	writeReaderFontSize(size, typeof window !== 'undefined' ? window.localStorage : null)
+	const label = READER_FONT_SIZE_OPTIONS.find(opt => opt.id === size)?.label ?? '标准'
+	showStatus(`正文字号已切换为${label}`)
+}
+
+async function copyText(text: string): Promise<boolean> {
+	if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+		try {
+			await navigator.clipboard.writeText(text)
+			return true
+		}
+		catch {
+			// 降级到隐藏 textarea 复制
+		}
+	}
+	if (typeof document === 'undefined')
+		return false
+	try {
+		const el = document.createElement('textarea')
+		el.value = text
+		el.setAttribute('readonly', '')
+		el.style.position = 'fixed'
+		el.style.opacity = '0'
+		document.body.appendChild(el)
+		el.select()
+		const ok = document.execCommand('copy')
+		el.remove()
+		return ok
+	}
+	catch {
+		return false
+	}
+}
+
+async function handleCopyUrl() {
+	const url = buildCanonicalArticleUrl(props.path || '/', appConfig.url)
+	const ok = await copyText(url)
+	showStatus(ok ? '已复制文章链接' : '复制失败，请手动复制地址栏链接')
+}
+
+async function handleCopyMarkdown() {
+	const citation = buildMarkdownCitation(props.title || '', props.path || '/', appConfig.url)
+	const ok = await copyText(citation)
+	showStatus(ok ? '已复制 Markdown 引用' : '复制失败，请稍后重试')
+}
+
+function handlePrint() {
+	if (typeof window !== 'undefined' && typeof window.print === 'function')
+		window.print()
+}
+
+onMounted(() => {
+	const saved = readReaderFontSize(typeof window !== 'undefined' ? window.localStorage : null)
+	fontSize.value = saved
+	applyFontSizeCss(saved)
+})
+
+onBeforeUnmount(() => {
+	if (statusTimer !== undefined) {
+		clearTimeout(statusTimer)
+		statusTimer = undefined
+	}
+})
+</script>
+
+<template>
+<div class="article-actions reading-surface-soft" aria-label="阅读偏好与快捷分享">
+	<div class="actions-group" role="group" aria-label="正文字号调节">
+		<span class="actions-label">字号</span>
+		<button
+			v-for="opt in READER_FONT_SIZE_OPTIONS"
+			:key="opt.id"
+			type="button"
+			class="action-pill"
+			:class="{ active: fontSize === opt.id }"
+			:data-reader-font="opt.id"
+			:aria-pressed="fontSize === opt.id"
+			@click="selectFontSize(opt.id)"
+		>
+			{{ opt.label }}
+		</button>
+	</div>
+
+	<div class="actions-group actions-share" role="group" aria-label="文章快捷操作">
+		<button
+			type="button"
+			class="action-btn"
+			data-action-copy-url
+			@click="handleCopyUrl"
+		>
+			<Icon name="tabler:link" aria-hidden="true" />
+			<span>复制链接</span>
+		</button>
+		<button
+			type="button"
+			class="action-btn"
+			data-action-copy-md
+			@click="handleCopyMarkdown"
+		>
+			<Icon name="tabler:markdown" aria-hidden="true" />
+			<span>复制 Markdown</span>
+		</button>
+		<button
+			type="button"
+			class="action-btn"
+			data-action-print
+			@click="handlePrint"
+		>
+			<Icon name="tabler:printer" aria-hidden="true" />
+			<span>打印</span>
+		</button>
+	</div>
+
+	<span
+		class="actions-status"
+		:class="{ visible: Boolean(statusMessage) }"
+		role="status"
+		aria-live="polite"
+	>
+		{{ statusMessage }}
+	</span>
+</div>
+</template>
+
+<style lang="scss" scoped>
+.article-actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.5rem 0.85rem;
+	min-width: 0;
+	margin: 0.75rem 1rem 0;
+	padding: 0.55rem 0.85rem;
+	border: 1px solid var(--c-border);
+	border-radius: 0.75rem;
+	font-size: 0.82rem;
+
+	@media (max-width: $breakpoint-mobile) {
+		margin: 0.5rem 0.75rem 0;
+		padding: 0.55rem 0.7rem;
+	}
+}
+
+.actions-group {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.35rem;
+	min-width: 0;
+}
+
+.actions-label {
+	margin-inline-end: 0.15rem;
+	font-size: 0.78rem;
+	font-weight: 600;
+	color: var(--c-text-3);
+}
+
+.action-pill,
+.action-btn {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.25rem;
+	padding: 0.22rem 0.6rem;
+	border: 1px solid var(--c-border);
+	border-radius: 999px;
+	background-color: var(--c-bg-1);
+	font-size: 0.78rem;
+	line-height: 1.4;
+	color: var(--c-text-2);
+	transition: border-color 0.2s, background-color 0.2s, color 0.2s;
+
+	&:hover {
+		border-color: var(--c-primary);
+		color: var(--c-primary);
+	}
+}
+
+.action-pill.active {
+	border-color: var(--c-primary);
+	background-color: var(--c-primary-soft);
+	font-weight: 600;
+	color: var(--c-primary);
+}
+
+.actions-status {
+	flex-basis: 100%;
+	min-height: 0;
+	font-size: 0.78rem;
+	color: var(--c-primary);
+
+	&:not(.visible) {
+		position: absolute;
+		overflow: hidden;
+		width: 1px;
+		height: 1px;
+		padding: 0;
+		border: 0;
+		white-space: nowrap;
+		clip-path: inset(50%);
+	}
+}
+</style>

@@ -128,6 +128,7 @@ if (import.meta.dev) {
 	<PostReadingProgress />
 	<div class="post-reading reading-card">
 		<PostHeader v-bind="post" />
+		<PostArticleActions :title="post.title" :path="post.path" />
 		<PostExcerpt v-if="excerpt" :excerpt />
 		<!-- 使用 float-in 动画会导致搜索跳转不准确 -->
 		<ContentRenderer

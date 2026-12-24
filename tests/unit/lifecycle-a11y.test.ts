@@ -154,5 +154,15 @@ describe('interactive component lifecycle & a11y contracts', () => {
 		expect(archiveSrc).toContain('filterArchiveArticles')
 		expect(archiveSrc).not.toContain('innerHTML')
 		expect(archiveSrc).not.toContain('v-html')
+
+		// ArticleActions.vue uses explicit type="button", aria-pressed, aria-live, timer cleanup, and zero innerHTML
+		const actionsSrc = readFileSync('app/components/post/ArticleActions.vue', 'utf8')
+		expect(actionsSrc).toContain('type="button"')
+		expect(actionsSrc).toContain(':aria-pressed=')
+		expect(actionsSrc).toContain('aria-live="polite"')
+		expect(actionsSrc).toContain('clearTimeout')
+		expect(actionsSrc).toContain('onBeforeUnmount')
+		expect(actionsSrc).not.toContain('innerHTML')
+		expect(actionsSrc).not.toContain('v-html')
 	})
 })
