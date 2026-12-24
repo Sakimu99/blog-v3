@@ -137,5 +137,22 @@ describe('interactive component lifecycle & a11y contracts', () => {
 		expect(permalinkSrc).toContain('clearTimeout')
 		expect(permalinkSrc).toContain('onBeforeUnmount')
 		expect(permalinkSrc).not.toContain('innerHTML')
+
+		// useToc.ts uses IntersectionObserver + passive listeners + full unmount cleanup
+		const tocComposableSrc = readFileSync('app/composables/useToc.ts', 'utf8')
+		expect(tocComposableSrc).toContain('IntersectionObserver')
+		expect(tocComposableSrc).toContain('{ passive: true }')
+		expect(tocComposableSrc).toContain('observer.disconnect()')
+		expect(tocComposableSrc).toContain('cancelAnimationFrame')
+		expect(tocComposableSrc).toContain('removeEventListener(\'scroll\'')
+		expect(tocComposableSrc).toContain('onBeforeUnmount')
+
+		// archive.vue uses zero-WASM client filtering, live status region, and zero innerHTML
+		const archiveSrc = readFileSync('app/pages/archive.vue', 'utf8')
+		expect(archiveSrc).toContain('role="status"')
+		expect(archiveSrc).toContain('aria-live="polite"')
+		expect(archiveSrc).toContain('filterArchiveArticles')
+		expect(archiveSrc).not.toContain('innerHTML')
+		expect(archiveSrc).not.toContain('v-html')
 	})
 })

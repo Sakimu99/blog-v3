@@ -3,6 +3,13 @@ import type { ArticleProps } from '~/types/article'
 import { groupBy } from 'es-toolkit/array'
 import { sumBy } from 'es-toolkit/math'
 import { mapValues } from 'es-toolkit/object'
+import {
+	buildArchiveQueryParams,
+	extractArchiveFacets,
+	filterArchiveArticles,
+	MAX_ARCHIVE_QUERY_LENGTH,
+	parseArchiveQueryParams,
+} from '~~/shared/utils/archive-filter'
 
 const appConfig = useAppConfig()
 useSeoMeta({
@@ -20,12 +27,93 @@ layoutStore.setAside(['blog-stats', 'blog-log'])
 const tuningRef = useTemplateRef('tuning-panel')
 useAvoidTarget(tuningRef, showTuning)
 
+const route = useRoute()
+const router = useRouter()
+
 const { data: listRaw } = await useAsyncData('index_posts', () => useArticleIndexOptions(), { default: () => [] })
 const { listSorted, isAscending, sortOrder } = useArticleSort(listRaw)
-const { category, categories, listCategorized } = useCategory(listSorted)
+const { category, categories } = useCategory(listSorted)
+
+const initialParams = parseArchiveQueryParams(route.query)
+if (initialParams.category)
+	category.value = initialParams.category
+const selectedTag = ref<string | undefined>(initialParams.tag)
+const searchQuery = ref<string>(initialParams.query)
+
+const facets = computed(() => extractArchiveFacets(listSorted.value))
+
+const listFiltered = computed(() => filterArchiveArticles(listSorted.value, {
+	category: category.value,
+	tag: selectedTag.value,
+	query: searchQuery.value,
+}))
+
+const hasActiveFilters = computed(() => Boolean(category.value || selectedTag.value || searchQuery.value.trim()))
+
+const statusText = computed(() => {
+	const total = listSorted.value.length
+	const matched = listFiltered.value.length
+	if (!hasActiveFilters.value)
+		return `共 ${total} 篇文章`
+	return `筛选命中 ${matched} / ${total} 篇文章`
+})
+
+function toggleCategory(name?: string) {
+	category.value = category.value === name ? undefined : name
+}
+
+function toggleTag(name?: string) {
+	selectedTag.value = selectedTag.value === name ? undefined : name
+}
+
+function resetFilters() {
+	category.value = undefined
+	selectedTag.value = undefined
+	searchQuery.value = ''
+}
+
+watch(
+	[category, selectedTag, searchQuery],
+	([nextCategory, nextTag, nextQuery]) => {
+		if (!import.meta.client)
+			return
+		const desired = buildArchiveQueryParams({
+			category: nextCategory,
+			tag: nextTag,
+			query: nextQuery,
+		})
+		const current = buildArchiveQueryParams(parseArchiveQueryParams(route.query))
+		if (
+			desired.category === current.category
+			&& desired.tag === current.tag
+			&& desired.q === current.q
+		) {
+			return
+		}
+		const mergedQuery: Record<string, any> = { ...route.query }
+		delete mergedQuery.category
+		delete mergedQuery.tag
+		delete mergedQuery.q
+		Object.assign(mergedQuery, desired)
+		router.replace({ query: mergedQuery })
+	},
+)
+
+watch(
+	() => route.query,
+	(rawQuery) => {
+		const parsed = parseArchiveQueryParams(rawQuery)
+		if (category.value !== parsed.category)
+			category.value = parsed.category
+		if (selectedTag.value !== parsed.tag)
+			selectedTag.value = parsed.tag
+		if (searchQuery.value !== parsed.query)
+			searchQuery.value = parsed.query
+	},
+)
 
 const listGrouped = computed(() => {
-	const groupList = Object.entries(groupBy(listCategorized.value, getArticleYear))
+	const groupList = Object.entries(groupBy(listFiltered.value, getArticleYear))
 	return isAscending.value ? groupList : groupList.reverse()
 })
 
@@ -68,6 +156,115 @@ function getArticleYear(article: ArticleProps) {
 			/>
 		</ZSecret>
 	</PostOrderToggle>
+
+	<section class="archive-filter-bar reading-surface-soft" aria-label="归档即时筛选">
+		<div class="archive-search-row">
+			<label class="sr-only" for="archive-search">按标题、摘要、分类或标签筛选归档</label>
+			<div class="archive-search-box">
+				<Icon name="tabler:search" class="archive-search-icon" aria-hidden="true" />
+				<input
+					id="archive-search"
+					v-model="searchQuery"
+					type="search"
+					class="archive-search-input"
+					:maxlength="MAX_ARCHIVE_QUERY_LENGTH"
+					autocomplete="off"
+					spellcheck="false"
+					placeholder="按标题、摘要或标签实时筛选归档…"
+				>
+				<button
+					v-if="searchQuery"
+					type="button"
+					class="archive-search-clear"
+					aria-label="清空搜索关键词"
+					@click="searchQuery = ''"
+				>
+					清空
+				</button>
+			</div>
+
+			<div class="archive-status-row">
+				<p class="archive-filter-status" role="status" aria-live="polite">
+					{{ statusText }}
+				</p>
+				<button
+					v-if="hasActiveFilters"
+					type="button"
+					class="archive-reset-btn"
+					@click="resetFilters"
+				>
+					重置筛选
+				</button>
+			</div>
+		</div>
+
+		<div v-if="facets.categories.length" class="archive-filter-group">
+			<span class="archive-filter-label">分类</span>
+			<div class="archive-filter-pills" role="group" aria-label="按分类筛选">
+				<button
+					type="button"
+					class="archive-pill"
+					:class="{ active: !category }"
+					:aria-pressed="!category"
+					@click="toggleCategory(undefined)"
+				>
+					全部
+				</button>
+				<button
+					v-for="item in facets.categories"
+					:key="item.name"
+					type="button"
+					class="archive-pill"
+					:class="{ active: category === item.name }"
+					:aria-pressed="category === item.name"
+					@click="toggleCategory(item.name)"
+				>
+					<span>{{ item.name }}</span>
+					<span class="archive-pill-count">{{ item.count }}</span>
+				</button>
+			</div>
+		</div>
+
+		<div v-if="facets.tags.length" class="archive-filter-group">
+			<span class="archive-filter-label">标签</span>
+			<div class="archive-filter-pills" role="group" aria-label="按标签筛选">
+				<button
+					type="button"
+					class="archive-pill"
+					:class="{ active: !selectedTag }"
+					:aria-pressed="!selectedTag"
+					@click="toggleTag(undefined)"
+				>
+					全部标签
+				</button>
+				<button
+					v-for="item in facets.tags"
+					:key="item.name"
+					type="button"
+					class="archive-pill"
+					:class="{ active: selectedTag === item.name }"
+					:aria-pressed="selectedTag === item.name"
+					@click="toggleTag(item.name)"
+				>
+					<span>#{{ item.name }}</span>
+					<span class="archive-pill-count">{{ item.count }}</span>
+				</button>
+			</div>
+		</div>
+	</section>
+
+	<div v-if="listGrouped.length === 0" class="archive-empty reading-surface-soft" role="status">
+		<p class="archive-empty-title">
+			没有找到匹配当前条件的文章
+		</p>
+		<button
+			type="button"
+			class="archive-reset-btn archive-empty-reset"
+			@click="resetFilters"
+		>
+			重置全部筛选
+		</button>
+	</div>
 
 	<section
 		v-for="[year, yearGroup] in listGrouped"
@@ -137,6 +334,199 @@ function getArticleYear(article: ArticleProps) {
 	@media (max-width: $breakpoint-mobile) {
 		padding: 0.75rem 0.5rem;
 	}
+}
+
+.archive-filter-bar {
+	display: flex;
+	flex-direction: column;
+	gap: 0.75rem;
+	min-width: 0;
+	margin: 0.9rem 0 1.25rem;
+	padding: 0.85rem 1rem;
+	border: 1px solid var(--c-border);
+	border-radius: 0.85rem;
+
+	@media (max-width: $breakpoint-mobile) {
+		padding: 0.75rem;
+	}
+}
+
+.archive-search-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.6rem 0.9rem;
+	min-width: 0;
+}
+
+.archive-search-box {
+	display: flex;
+	flex: 1 1 16rem;
+	align-items: center;
+	gap: 0.45rem;
+	min-width: 0;
+	padding: 0.4rem 0.7rem;
+	border: 1px solid var(--c-border);
+	border-radius: 0.6rem;
+	background-color: var(--c-bg-1);
+	transition: border-color 0.2s;
+
+	&:focus-within {
+		border-color: var(--c-primary);
+	}
+}
+
+.archive-search-icon {
+	flex-shrink: 0;
+	color: var(--c-text-3);
+}
+
+.archive-search-input {
+	flex: 1 1 auto;
+	min-width: 0;
+	width: 100%;
+	border: 0;
+	background: transparent;
+	font-size: 0.9rem;
+	color: var(--c-text-1);
+
+	&:focus {
+		outline: none;
+	}
+
+	&::placeholder {
+		color: var(--c-text-3);
+	}
+}
+
+.archive-search-clear {
+	flex-shrink: 0;
+	padding: 0.15rem 0.5rem;
+	border-radius: 0.4rem;
+	background-color: var(--c-bg-soft);
+	font-size: 0.78rem;
+	color: var(--c-text-2);
+	transition: color 0.2s, background-color 0.2s;
+
+	&:hover {
+		background-color: var(--c-primary-soft);
+		color: var(--c-primary);
+	}
+}
+
+.archive-status-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.5rem;
+	min-width: 0;
+}
+
+.archive-filter-status {
+	margin: 0;
+	font-size: 0.84rem;
+	color: var(--c-text-2);
+}
+
+.archive-filter-group {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 0.45rem 0.65rem;
+	min-width: 0;
+}
+
+.archive-filter-label {
+	flex-shrink: 0;
+	font-size: 0.78rem;
+	font-weight: 600;
+	color: var(--c-text-3);
+}
+
+.archive-filter-pills {
+	display: flex;
+	flex: 1 1 auto;
+	flex-wrap: wrap;
+	gap: 0.4rem;
+	min-width: 0;
+}
+
+.archive-pill {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.3rem;
+	max-width: 100%;
+	padding: 0.22rem 0.65rem;
+	border: 1px solid var(--c-border);
+	border-radius: 999px;
+	background-color: var(--c-bg-1);
+	font-size: 0.8rem;
+	line-height: 1.4;
+	color: var(--c-text-2);
+	transition: border-color 0.2s, background-color 0.2s, color 0.2s;
+
+	&:hover {
+		border-color: var(--c-primary);
+		color: var(--c-primary);
+	}
+
+	&.active {
+		border-color: var(--c-primary);
+		background-color: var(--c-primary-soft);
+		font-weight: 600;
+		color: var(--c-primary);
+	}
+}
+
+.archive-pill-count {
+	opacity: 0.72;
+	font-size: 0.74rem;
+	font-variant-numeric: tabular-nums;
+}
+
+.archive-reset-btn {
+	padding: 0.22rem 0.68rem;
+	border: 1px solid var(--c-primary);
+	border-radius: 999px;
+	background-color: var(--c-primary-soft);
+	font-size: 0.8rem;
+	font-weight: 600;
+	color: var(--c-primary);
+	transition: opacity 0.2s;
+
+	&:hover {
+		opacity: 0.85;
+	}
+}
+
+.archive-empty {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 0.75rem;
+	margin: 1.5rem 0;
+	padding: 2rem 1rem;
+	border: 1px dashed var(--c-border);
+	border-radius: 0.85rem;
+	text-align: center;
+}
+
+.archive-empty-title {
+	margin: 0;
+	font-size: 0.95rem;
+	color: var(--c-text-2);
+}
+
+.sr-only {
+	position: absolute;
+	overflow: hidden;
+	width: 1px;
+	height: 1px;
+	padding: 0;
+	border: 0;
+	white-space: nowrap;
+	clip-path: inset(50%);
 }
 
 .archive-group {

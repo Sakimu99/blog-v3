@@ -49,7 +49,9 @@ function hasHeading(tocTree: TocLink, heading?: string): boolean {
 	</DefineTemplate>
 
 	<UtilHydrateSafe>
-		<ReuseTemplate v-if="toc?.links.length" :toc-tree="toc.links" />
+		<nav v-if="toc?.links.length" class="toc-nav" aria-label="文章目录">
+			<ReuseTemplate :toc-tree="toc.links" />
+		</nav>
 		<p v-else class="no-toc">
 			暂无目录信息
 		</p>

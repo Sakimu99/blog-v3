@@ -114,10 +114,20 @@ onMounted(async () => {
 		<!-- 语言不采用绝对定位，因为和文件名占据互斥空间 -->
 		<span v-if="language" class="language">{{ language }}</span>
 		<div class="operations">
-			<button type="button" :aria-pressed="isWrap" @click="isWrap = !isWrap">
+			<button
+				type="button"
+				:aria-pressed="isWrap"
+				:aria-label="isWrap ? '切换为横向滚动' : '切换为自动换行'"
+				@click="isWrap = !isWrap"
+			>
 				{{ isWrap ? '横向滚动' : '自动换行' }}
 			</button>
-			<button type="button" aria-live="polite" @click="copy()">
+			<button
+				type="button"
+				aria-live="polite"
+				:aria-label="copied ? '已复制代码' : '复制代码'"
+				@click="copy()"
+			>
 				{{ copied ? '已复制' : '复制' }}
 			</button>
 		</div>
@@ -207,6 +217,10 @@ figcaption {
 
 		:hover > &, :focus-within > & {
 			opacity: 1;
+		}
+
+		@media (hover: none), (max-width: $breakpoint-mobile) {
+			opacity: 0.92;
 		}
 
 		> button {
