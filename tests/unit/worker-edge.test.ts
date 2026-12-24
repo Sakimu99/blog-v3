@@ -114,6 +114,7 @@ describe('worker origin proxy & caching', () => {
 		expect((getOriginFetchInit('/fonts/InterVariable-latin.woff2', signal) as { cf?: { cacheEverything?: boolean } }).cf?.cacheEverything).toBe(true)
 		expect((getOriginFetchInit('/assets/bg/yuki-1280.webp', signal) as { cf?: { cacheEverything?: boolean } }).cf?.cacheEverything).toBe(true)
 		expect((getOriginFetchInit('/atom.xml', signal) as { cf?: { cacheEverything?: boolean } }).cf?.cacheEverything).toBe(true)
+		expect((getOriginFetchInit('/feed.json', signal) as { cf?: { cacheEverything?: boolean } }).cf?.cacheEverything).toBe(true)
 		expect((getOriginFetchInit('/sitemap.xml', signal) as { cf?: { cacheEverything?: boolean } }).cf?.cacheEverything).toBe(true)
 		expect(getOriginFetchInit('/servers', signal).cache).toBe('no-store')
 		expect(getOriginFetchInit('/servers', signal).redirect).toBe('manual')

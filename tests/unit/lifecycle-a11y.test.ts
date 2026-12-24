@@ -120,5 +120,14 @@ describe('interactive component lifecycle & a11y contracts', () => {
 		const copyCompSrc = readFileSync('app/components/content/Copy.vue', 'utf8')
 		expect(copyCompSrc).toContain('shikiMount?.dispose()')
 		expect(copyCompSrc).toContain('onBeforeUnmount')
+
+		// ReadingProgress.vue uses passive listeners, ResizeObserver, aria-hidden, and full unmount cleanup
+		const progressSrc = readFileSync('app/components/post/ReadingProgress.vue', 'utf8')
+		expect(progressSrc).toContain('aria-hidden="true"')
+		expect(progressSrc).toContain('{ passive: true }')
+		expect(progressSrc).toContain('ResizeObserver')
+		expect(progressSrc).toContain('cancelAnimationFrame')
+		expect(progressSrc).toContain('removeEventListener(\'scroll\'')
+		expect(progressSrc).toContain('resizeObserver?.disconnect()')
 	})
 })

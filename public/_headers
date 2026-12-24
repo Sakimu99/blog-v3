@@ -29,6 +29,10 @@
   Content-Type: application/atom+xml; charset=utf-8
   Cache-Control: public, max-age=3600, stale-while-revalidate=86400
 
+/feed.json
+  Content-Type: application/feed+json; charset=utf-8
+  Cache-Control: public, max-age=3600, stale-while-revalidate=86400
+
 /zhilu.opml
   Content-Type: text/x-opml; charset=utf-8
   Cache-Control: public, max-age=3600, stale-while-revalidate=86400

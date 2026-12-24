@@ -24,6 +24,7 @@ function createValidSiteFixture() {
 
 	const pageHtml = (route: string, og: string, extra = '') => `<!doctype html><html><head>
 <link rel="icon" href="https://q.qlogo.cn/headimg_dl?dst_uin=2811363539&spec=5">
+<link rel="alternate" type="application/feed+json" href="/feed.json">
 <link rel="canonical" href="https://blog.sakimu.com${route}">
 <link rel="preload" as="image" href="/assets/bg/yuki-1280.webp" media="not all and (max-width: 768px)">
 <link rel="preload" as="image" href="/assets/bg/yuki-640.webp" media="(max-width: 768px)">
@@ -73,6 +74,25 @@ function createValidSiteFixture() {
 	writeFileSync(
 		join(dir, 'atom.xml'),
 		`<feed xmlns="http://www.w3.org/2005/Atom"><entry><updated>2026-08-01T18:30:00.000Z</updated><content><![CDATA[<img src="https://blog.sakimu.com/assets/share/cover-post.jpg" />]]></content></entry></feed>`,
+	)
+	writeFileSync(
+		join(dir, 'feed.json'),
+		JSON.stringify({
+			version: 'https://jsonfeed.org/version/1.1',
+			title: 'Sakimu',
+			home_page_url: 'https://blog.sakimu.com/',
+			feed_url: 'https://blog.sakimu.com/feed.json',
+			items: [
+				{
+					id: 'https://blog.sakimu.com/2026/10001-hello-world',
+					url: 'https://blog.sakimu.com/2026/10001-hello-world',
+					title: 'Hello World',
+					content_html: '<p>Hello</p>',
+					image: 'https://blog.sakimu.com/assets/share/cover-post.jpg',
+					date_modified: '2026-08-01T18:30:00.000Z',
+				},
+			],
+		}),
 	)
 	writeFileSync(
 		join(dir, 'zhilu.opml'),
@@ -194,6 +214,38 @@ describe('verify-generated invariants', () => {
 			expect(errors.some(e => e.includes('404.html should not emit a canonical'))).toBe(true)
 			expect(errors.some(e => e.includes('_headers duplicates x-robots-tag on /api/search.json'))).toBe(true)
 			expect(errors.some(e => e.includes('_headers must set Cache-Control: no-store on /404.html'))).toBe(true)
+		}
+		finally {
+			rmSync(dir, { recursive: true, force: true })
+		}
+	})
+
+	it('catches invalid or draft-leaking feed.json and missing JSON Feed link', () => {
+		const dir = createValidSiteFixture()
+		try {
+			writeFileSync(
+				join(dir, 'feed.json'),
+				JSON.stringify({
+					version: 'https://jsonfeed.org/version/1',
+					title: 'Sakimu',
+					home_page_url: 'https://blog.sakimu.com/',
+					feed_url: 'https://blog.sakimu.com/feed.json',
+					items: [
+						{
+							id: 'https://blog.sakimu.com/2026/00001-example',
+							url: 'https://blog.sakimu.com/2026/00001-example',
+							title: 'Draft',
+							content_html: '<img src="/assets/cover/raw.png" />',
+							date_modified: '2026-08-01T18:30:00.000Z',
+						},
+					],
+				}),
+			)
+
+			const errors = verifyGeneratedOutput(dir)
+			expect(errors.some(e => e.includes('feed.json has unexpected version'))).toBe(true)
+			expect(errors.some(e => e.includes('feed.json leaked draft/hidden post 00001-example'))).toBe(true)
+			expect(errors.some(e => e.includes('feed.json embeds raw /assets/cover/ image'))).toBe(true)
 		}
 		finally {
 			rmSync(dir, { recursive: true, force: true })

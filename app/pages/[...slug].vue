@@ -125,6 +125,7 @@ if (import.meta.dev) {
 
 <template>
 <template v-if="post">
+	<PostReadingProgress />
 	<div class="post-reading reading-card">
 		<PostHeader v-bind="post" />
 		<PostExcerpt v-if="excerpt" :excerpt />
@@ -138,6 +139,7 @@ if (import.meta.dev) {
 	</div>
 
 	<PostFooter v-bind="post" />
+	<PostRelatedPosts :current-path="post.path" :categories="post.categories" :tags="post.tags" />
 	<PostSurround />
 	<PostComment />
 </template>

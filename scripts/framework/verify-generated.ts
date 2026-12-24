@@ -33,6 +33,7 @@ const archiveLastmodRe = /<loc>https:\/\/blog\.sakimu\.com\/archive<\/loc>\s*<la
 const siteOrigin = 'https://blog.sakimu.com'
 const sitemapLocRe = /<loc>([^<]+)<\/loc>/g
 const iconLinkTagRe = /<link\s[^>]*\brel="[^"]*\bicon\b[^"]*"[^>]*>/i
+const jsonFeedLinkTagRe = /<link\s[^>]*\brel="alternate"[^>]*\btype="application\/feed\+json"[^>]*>/i
 const canonicalLinkTagRe = /<link\s[^>]*\brel="canonical"[^>]*>/i
 const ogUrlMetaTagRe = /<meta\s[^>]*\bproperty="og:url"[^>]*>/i
 const ogImageMetaTagRe = /<meta\s[^>]*\bproperty="og:image"[^>]*>/i
@@ -57,6 +58,7 @@ const sampleHeaderPaths = [
 	'/fonts/InterVariable-latin.woff2',
 	'/_ipx/w_480/test.webp',
 	'/atom.xml',
+	'/feed.json',
 	'/zhilu.opml',
 	'/sitemap.xml',
 	'/llms.txt',
@@ -366,7 +368,12 @@ export function verifyGeneratedOutput(publicDir: string, options: VerifyOptions 
 			errors.push(`Home HTML local favicon missing on disk: ${iconHref}`)
 	}
 
-	// 5.5 Atom & OPML 订阅源守卫（R7）
+	// 5.5 Atom、JSON Feed 1.1 & OPML 订阅源守卫（R7 + R38）
+	const jsonFeedLinkTag = jsonFeedLinkTagRe.exec(homeHtml)?.[0]
+	const jsonFeedHref = jsonFeedLinkTag ? hrefAttrRe.exec(jsonFeedLinkTag)?.[1] : undefined
+	if (jsonFeedHref !== '/feed.json')
+		errors.push('Home HTML is missing <link rel="alternate" type="application/feed+json" href="/feed.json">')
+
 	const atomPath = join(publicDir, 'atom.xml')
 	if (!existsSync(atomPath)) {
 		errors.push('Missing generated atom.xml')
@@ -381,6 +388,49 @@ export function verifyGeneratedOutput(publicDir: string, options: VerifyOptions 
 		for (const entry of entries) {
 			if (!entry.includes('<updated>'))
 				errors.push('atom.xml has an <entry> missing required RFC 4287 <updated>')
+		}
+	}
+
+	const jsonFeedPath = join(publicDir, 'feed.json')
+	if (!existsSync(jsonFeedPath)) {
+		errors.push('Missing generated feed.json')
+	}
+	else {
+		try {
+			const feed = JSON.parse(readFileSync(jsonFeedPath, 'utf8')) as {
+				version?: string
+				title?: string
+				home_page_url?: string
+				feed_url?: string
+				items?: Array<{
+					id?: string
+					url?: string
+					title?: string
+					content_html?: string
+					image?: string
+					date_modified?: string
+				}>
+			}
+			if (feed.version !== 'https://jsonfeed.org/version/1.1')
+				errors.push(`feed.json has unexpected version: ${feed.version ?? 'missing'}`)
+			if (!feed.title || feed.home_page_url !== `${siteOrigin}/` || feed.feed_url !== `${siteOrigin}/feed.json`)
+				errors.push('feed.json is missing required title/home_page_url/feed_url metadata')
+			if (!Array.isArray(feed.items) || feed.items.length === 0) {
+				errors.push('feed.json contains no items')
+			}
+			else {
+				for (const item of feed.items) {
+					if (!item.id || !item.url || !item.title || !item.content_html || !item.date_modified)
+						errors.push(`feed.json item missing required fields: ${item.id ?? 'unknown'}`)
+					if (item.id?.includes('00001-example') || item.url?.includes('00001-example'))
+						errors.push('feed.json leaked draft/hidden post 00001-example')
+					if (item.content_html?.includes('/assets/cover/') || item.image?.includes('/assets/cover/'))
+						errors.push(`feed.json embeds raw /assets/cover/ image on ${item.id ?? 'unknown'}`)
+				}
+			}
+		}
+		catch {
+			errors.push('feed.json is not valid JSON')
 		}
 	}
 

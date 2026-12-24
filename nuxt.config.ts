@@ -33,6 +33,7 @@ export default defineNuxtConfig({
 			link: [
 				{ rel: 'icon', href: blogConfig.favicon },
 				{ rel: 'alternate', type: 'application/atom+xml', href: '/atom.xml' },
+				{ rel: 'alternate', type: 'application/feed+json', title: `${blogConfig.title} (JSON Feed)`, href: '/feed.json' },
 				// 站点背景图为 LCP 元素，但由 CSS 引入导致发现过晚，此处提前声明
 				// 壁纸带 6px 模糊且阅读面板 90%+ 不透明，无需原图（2560px/274KB）：桌面 1280px、移动端 640px，
 				// 与 color.scss 的 --site-bg-image 断点（$breakpoint-mobile = 768px）保持一致。
@@ -98,6 +99,7 @@ export default defineNuxtConfig({
 		'/api/stats': { prerender: true, headers: { 'Content-Type': 'application/json; charset=utf-8', 'X-Robots-Tag': 'noindex, nofollow' } },
 		'/atom.xml': { prerender: true, headers: { 'Content-Type': 'application/atom+xml; charset=utf-8' } },
 		'/favicon.ico': { redirect: { to: blogConfig.favicon } },
+		'/feed.json': { prerender: true, headers: { 'Content-Type': 'application/feed+json; charset=utf-8' } },
 		'/zhilu.opml': { prerender: true, headers: { 'Content-Type': 'text/x-opml; charset=utf-8' } },
 	},
 
@@ -263,6 +265,7 @@ ${packageJson.homepage}
 					{ title: 'Home', href: blogConfig.url, description: blogConfig.description },
 					{ title: 'Archive', href: new URL('/archive', blogConfig.url).href, description: 'Chronological archive of all published posts' },
 					{ title: 'Atom Feed', href: new URL('/atom.xml', blogConfig.url).href, description: 'Atom 1.0 syndication feed' },
+					{ title: 'JSON Feed', href: new URL('/feed.json', blogConfig.url).href, description: 'JSON Feed 1.1 syndication feed' },
 					{ title: 'Sitemap', href: new URL('/sitemap.xml', blogConfig.url).href, description: 'XML sitemap of indexable pages' },
 				],
 			},

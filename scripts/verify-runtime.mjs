@@ -51,6 +51,7 @@ const headlessShellDirPattern = /^chromium_headless_shell-(\d+)$/
 const headerLineSplitPattern = /\r?\n/
 const indentedLinePattern = /^\s/
 const svgYCoordPattern = /[ML][\d.]+ (-?[\d.]+)/g
+const matrixScaleXPattern = /^matrix\(([^,]+),/
 const transparentGif = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64')
 
 function parsePublicHeaders() {
@@ -507,6 +508,24 @@ async function main() {
 		if (malformedRes.status !== 404)
 			failures.push(`Malformed URI /%zz expected 404 from static server, got ${malformedRes.status}`)
 
+		// 3.6 JSON Feed 1.1 (/feed.json) live Content-Type, cache header & schema contract
+		{
+			const feedRes = await fetch(`${origin}/feed.json`)
+			const feedType = feedRes.headers.get('content-type') || ''
+			const feedCache = feedRes.headers.get('cache-control') || ''
+			if (feedRes.status !== 200 || !feedType.includes('application/feed+json') || feedCache !== 'public, max-age=3600, stale-while-revalidate=86400') {
+				failures.push(`/feed.json headers invalid: status=${feedRes.status} content-type=${feedType} cache-control=${feedCache}`)
+			}
+			else {
+				const feedDoc = await feedRes.json()
+				const validItems = Array.isArray(feedDoc.items)
+					&& feedDoc.items.length > 0
+					&& feedDoc.items.every(item => item.id && item.url && item.title && item.content_html && item.date_modified)
+				if (feedDoc.version !== 'https://jsonfeed.org/version/1.1' || feedDoc.feed_url !== 'https://blog.sakimu.com/feed.json' || !validItems)
+					failures.push(`/feed.json schema invalid: version=${feedDoc.version} items=${feedDoc.items?.length}`)
+			}
+		}
+
 		// 4. Lightbox, ProsePre collapse/copy, Tabs, /servers a11y, /404 recovery, reduced-motion, @media print & full SPA nav
 		{
 			const context = await browser.newContext({
@@ -602,8 +621,38 @@ async function main() {
 			if (!tocHref || !tocJumpOk)
 				failures.push(`Article TOC jump failed: href=${tocHref}`)
 
-			// @media print check on post page + PostHeader share & ProsePre collapse/copy feedback
+			// @media print check on post page + ReadingProgress + RelatedPosts + PostHeader share & ProsePre collapse/copy feedback
 			await page.goto(`${origin}/2026/10005-blog-giscus-comment`, { waitUntil: 'networkidle' })
+			const relatedState = await page.evaluate(() => {
+				const links = Array.from(document.querySelectorAll('.related-posts a.related-card'))
+					.map(a => a.getAttribute('href') || '')
+				const progressEl = document.querySelector('.reading-progress')
+				return {
+					count: links.length,
+					links,
+					hasSelf: links.includes('/2026/10005-blog-giscus-comment'),
+					progressAriaHidden: progressEl?.getAttribute('aria-hidden') ?? null,
+				}
+			})
+			if (relatedState.count < 1 || relatedState.count > 3 || relatedState.hasSelf || relatedState.links[0] !== '/2026/10001-hello-world')
+				failures.push(`RelatedPosts check failed on /2026/10005-blog-giscus-comment: ${JSON.stringify(relatedState)}`)
+			if (relatedState.progressAriaHidden !== 'true')
+				failures.push(`ReadingProgress missing aria-hidden="true": ${JSON.stringify(relatedState)}`)
+
+			// Scroll down to verify GPU-composited scaleX progress bar updates smoothly
+			await page.evaluate(() => window.scrollTo(0, Math.round(document.documentElement.scrollHeight * 0.45)))
+			await page.waitForTimeout(120)
+			const progressTransform = await page.evaluate(() => {
+				const bar = document.querySelector('.reading-progress-bar')
+				return bar ? getComputedStyle(bar).transform : ''
+			})
+			const scaleMatch = matrixScaleXPattern.exec(progressTransform)
+			const scaleX = scaleMatch ? Number.parseFloat(scaleMatch[1]) : 0
+			if (!Number.isFinite(scaleX) || scaleX <= 0.05 || scaleX > 1.001)
+				failures.push(`ReadingProgress scaleX did not advance on scroll: transform="${progressTransform}"`)
+			await page.evaluate(() => window.scrollTo(0, 0))
+			await page.waitForTimeout(80)
+
 			const shareBtn = page.locator('.post-header .operations button[type="button"][aria-live="polite"]').first()
 			const shareBefore = (await shareBtn.textContent())?.trim()
 			await shareBtn.click()
@@ -638,7 +687,7 @@ async function main() {
 
 			await page.emulateMedia({ media: 'print' })
 			const printCheck = await page.evaluate(() => {
-				const hidden = ['.site-scene', '#blog-sidebar', '#blog-aside', '#blog-panel', '.skip-link', '.blog-footer', '.z-comment', '.surround-post']
+				const hidden = ['.site-scene', '#blog-sidebar', '#blog-aside', '#blog-panel', '.skip-link', '.blog-footer', '.z-comment', '.reading-progress', '.related-posts', '.surround-post']
 				const visibleSelectors = hidden.filter((sel) => {
 					const el = document.querySelector(sel)
 					return el && getComputedStyle(el).display !== 'none'
