@@ -129,5 +129,13 @@ describe('interactive component lifecycle & a11y contracts', () => {
 		expect(progressSrc).toContain('cancelAnimationFrame')
 		expect(progressSrc).toContain('removeEventListener(\'scroll\'')
 		expect(progressSrc).toContain('resizeObserver?.disconnect()')
+
+		// HeadingPermalink.vue uses explicit type="button", polite live status, timer cleanup, and zero innerHTML
+		const permalinkSrc = readFileSync('app/components/post/HeadingPermalink.vue', 'utf8')
+		expect(permalinkSrc).toContain('type="button"')
+		expect(permalinkSrc).toContain('aria-live="polite"')
+		expect(permalinkSrc).toContain('clearTimeout')
+		expect(permalinkSrc).toContain('onBeforeUnmount')
+		expect(permalinkSrc).not.toContain('innerHTML')
 	})
 })

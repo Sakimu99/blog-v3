@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { ArticleProps } from '~/types/article'
+import { estimateMinutesFromWords } from '~~/shared/utils/reading-meta'
 
 defineOptions({ inheritAttrs: false })
 const props = defineProps<ArticleProps>()
@@ -9,6 +10,7 @@ const appConfig = useAppConfig()
 const coverFilter = computed(() => props.meta?.coverFilter || (props.meta?.coverDim && 'brightness(0.75)') || undefined)
 const categoryLabel = computed(() => props.categories?.[0])
 const categoryIcon = computed(() => getCategoryIcon(categoryLabel.value))
+const readingMinutes = computed(() => estimateMinutesFromWords(props.readingTime?.words))
 
 const shareText = `【${appConfig.title}】${props.title}\n\n${
 	props.description ? `${props.description}\n\n` : ''}${
@@ -64,8 +66,13 @@ const { copy, copied } = useCopy(shareText)
 			</span>
 
 			<span>
-				<Icon name="tabler:pilcrow" />
+				<Icon name="tabler:pilcrow" aria-hidden="true" />
 				{{ formatNumber(readingTime?.words) }} 字
+			</span>
+
+			<span v-if="readingMinutes > 0" class="reading-duration">
+				<Icon name="tabler:clock" aria-hidden="true" />
+				约 {{ readingMinutes }} 分钟
 			</span>
 		</div>
 	</div>

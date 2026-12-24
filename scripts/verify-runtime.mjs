@@ -660,6 +660,24 @@ async function main() {
 			const shareAfter = (await shareBtn.textContent())?.trim()
 			if (shareBefore !== '文字分享' || shareAfter !== '已复制')
 				failures.push(`PostHeader share copy feedback failed: before=${shareBefore} after=${shareAfter}`)
+
+			// Heading permalink copy button a11y + clipboard feedback + reading duration badge
+			const durationText = (await page.locator('.post-header .reading-duration').textContent())?.trim() || ''
+			if (!durationText.includes('分钟'))
+				failures.push(`PostHeader reading-duration badge missing: "${durationText}"`)
+			const headingCopyBtn = page.locator('article :is(h2, h3) button.heading-copy-btn[type="button"]').first()
+			const headingLabelBefore = await headingCopyBtn.getAttribute('aria-label')
+			await headingCopyBtn.click()
+			await page.waitForTimeout(100)
+			const headingLabelAfter = await headingCopyBtn.getAttribute('aria-label')
+			const headingLiveText = (await headingCopyBtn.locator('[role="status"][aria-live="polite"]').textContent())?.trim() || ''
+			if (headingLabelBefore !== '复制本节链接' || headingLabelAfter !== '已复制本节链接' || headingLiveText !== '已复制本节链接')
+				failures.push(`HeadingPermalink copy failed: before=${headingLabelBefore} after=${headingLabelAfter} live="${headingLiveText}"`)
+
+			// Prev/Next surround nav semantic landmark & deterministic older link
+			const olderHref = await page.locator('nav.surround-post[aria-label="文章上下篇导航"] a.surround-link[href]').first().getAttribute('href')
+			if (olderHref !== '/2026/10004-weixin-hermes-bot')
+				failures.push(`PostSurround deterministic older link failed on 10005: got "${olderHref}"`)
 			const toggleBtn = page.locator('.z-codeblock button.toggle-btn').first()
 			const toggleType = await toggleBtn.getAttribute('type')
 			const expandedBefore = await toggleBtn.getAttribute('aria-expanded')
@@ -687,7 +705,7 @@ async function main() {
 
 			await page.emulateMedia({ media: 'print' })
 			const printCheck = await page.evaluate(() => {
-				const hidden = ['.site-scene', '#blog-sidebar', '#blog-aside', '#blog-panel', '.skip-link', '.blog-footer', '.z-comment', '.reading-progress', '.related-posts', '.surround-post']
+				const hidden = ['.site-scene', '#blog-sidebar', '#blog-aside', '#blog-panel', '.skip-link', '.blog-footer', '.z-comment', '.reading-progress', '.heading-copy-btn', '.related-posts', '.surround-post']
 				const visibleSelectors = hidden.filter((sel) => {
 					const el = document.querySelector(sel)
 					return el && getComputedStyle(el).display !== 'none'
@@ -712,7 +730,8 @@ async function main() {
 			await page.goto(`${origin}/`, { waitUntil: 'networkidle' })
 			for (const [sel, expected] of [
 				['a[href="/archive"]', '/archive'],
-				['a[href="/2026/10004-weixin-hermes-bot"]', '/2026/10004-weixin-hermes-bot'],
+				['a[href="/2026/10005-blog-giscus-comment"]', '/2026/10005-blog-giscus-comment'],
+				['nav.surround-post a[href="/2026/10004-weixin-hermes-bot"]', '/2026/10004-weixin-hermes-bot'],
 				['a[href="/link"]', '/link'],
 				['a[href="/tools"]', '/tools'],
 				['a[href="/servers"]', '/servers'],
