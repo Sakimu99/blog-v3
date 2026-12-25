@@ -39,6 +39,7 @@ export default defineNuxtConfig({
 				// 与 color.scss 的 --site-bg-image 断点（$breakpoint-mobile = 768px）保持一致。
 				{ rel: 'preload', as: 'image', href: '/assets/bg/yuki-1280.webp', media: 'not all and (max-width: 768px)', fetchpriority: 'high' },
 				{ rel: 'preload', as: 'image', href: '/assets/bg/yuki-640.webp', media: '(max-width: 768px)', fetchpriority: 'high' },
+				{ rel: 'preload', as: 'font', type: 'font/woff2', href: '/fonts/InterVariable-latin.woff2', crossorigin: 'anonymous' },
 				// InterVariable 与 JetBrains Mono 已在 font.scss 自托管拉丁可变子集（/fonts/*）；
 				// KaTeX 与 Noto Serif SC 仅在文章包含数学公式或 type: story 时于 [...slug].vue 按需注入。
 				// 抖音美好体 "DOUYINSANSBOLD-GB"（中文标题按 unicode-range 分片）
