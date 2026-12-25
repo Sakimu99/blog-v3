@@ -5,6 +5,7 @@ import type { ReadingHistoryEntry } from '~~/shared/utils/reading-history'
 import type { ReadingNoteEntry } from '~~/shared/utils/reading-notes'
 import type { ArticleProps } from '~/types/article'
 import type { ArchiveDurationFilter, ArchiveReadingState } from '~/utils/readingDigest'
+import type { ArticleChecklistEntry } from '~/utils/studyChecklist'
 import { groupBy } from 'es-toolkit/array'
 import { sumBy } from 'es-toolkit/math'
 import { mapValues } from 'es-toolkit/object'
@@ -86,6 +87,11 @@ import {
 	computeReadingStreakHeatmap,
 	formatReadingHeatmapCellLabel,
 } from '~/utils/readingStreak'
+import { tryReadStudyChecklists } from '~/utils/studyChecklist'
+import {
+	computeTagCooccurrencePairs,
+	isTagPairSelected,
+} from '~/utils/tagClusters'
 
 const appConfig = useAppConfig()
 useSeoMeta({
@@ -127,6 +133,8 @@ const lineHeight = useState<ReaderLineHeight>('reader-line-height', () => 'norma
 const lineHeightSessionFallback = useState<boolean>('reader-line-height-session-fallback', () => false)
 const readingNotes = useState<ReadingNoteEntry[]>('reader-notes', () => [])
 const notesSessionFallback = useState<boolean>('reader-notes-session-fallback', () => false)
+const studyChecklists = useState<ArticleChecklistEntry[]>('reader-checklists', () => [])
+const checklistsSessionFallback = useState<boolean>('reader-checklists-session-fallback', () => false)
 const monthlyGoal = useState<number>('reader-monthly-goal', () => DEFAULT_MONTHLY_READING_GOAL)
 const goalSessionFallback = useState<boolean>('reader-monthly-goal-session-fallback', () => false)
 const historyStatus = ref('')
@@ -247,6 +255,29 @@ const categoryMastery = computed(() => computeCategoryMasteryMatrix(listSorted.v
 	notesEntries: readingNotes.value,
 }))
 
+const tagClusterBridges = computed(() => computeTagCooccurrencePairs(listSorted.value, {
+	readingHistory: historyEntries.value,
+	maxPairs: 12,
+}))
+
+const tagClusterDisplay = computed(() => {
+	if (tagClusterBridges.value.pairs.length > 0) {
+		return {
+			mode: 'bridge' as const,
+			pairs: tagClusterBridges.value.pairs,
+		}
+	}
+	const fallback = computeTagCooccurrencePairs(listSorted.value, {
+		readingHistory: historyEntries.value,
+		minPairCount: 1,
+		maxPairs: 6,
+	})
+	return {
+		mode: 'single' as const,
+		pairs: fallback.pairs,
+	}
+})
+
 const readingStreak = computed(() => computeReadingStreakHeatmap(historyEntries.value, {
 	nowMs: heatmapNowMs.value,
 }))
@@ -302,6 +333,16 @@ function toggleTag(name?: string) {
 	tagLimitNotice.value = result.limitReached
 		? `最多同时组合 ${MAX_ARCHIVE_SELECTED_TAGS} 个标签交集筛选，请先移除一个已选标签`
 		: ''
+}
+
+function applyTagPairFilter(tagA: string, tagB: string) {
+	if (isTagPairSelected(selectedTags.value, tagA, tagB)) {
+		selectedTags.value = []
+		tagLimitNotice.value = ''
+		return
+	}
+	selectedTags.value = [tagA, tagB]
+	tagLimitNotice.value = ''
 }
 
 function adjustMonthlyGoal(delta: number) {
@@ -441,6 +482,7 @@ function buildCurrentKnowledgePack() {
 		readingHistory: historyEntries.value,
 		bookmarks: bookmarks.value,
 		notesEntries: readingNotes.value,
+		checklistEntries: studyChecklists.value,
 		monthlyGoal: monthlyGoal.value,
 		siteOrigin: appConfig.url,
 		siteTitle: appConfig.title,
@@ -713,6 +755,13 @@ onMounted(() => {
 			readingNotes.value = notesResult.entries
 		else
 			notesSessionFallback.value = true
+	}
+	if (!checklistsSessionFallback.value) {
+		const chkResult = tryReadStudyChecklists(storage)
+		if (chkResult.ok)
+			studyChecklists.value = chkResult.entries
+		else
+			checklistsSessionFallback.value = true
 	}
 	if (!goalSessionFallback.value) {
 		const goalResult = tryReadMonthlyReadingGoal(storage)
@@ -1676,6 +1725,42 @@ function getArticleYear(article: ArticleProps) {
 				</template>
 			</div>
 		</div>
+
+		<div
+			v-if="tagClusterDisplay.pairs.length > 0"
+			class="archive-clusters-card"
+			data-insights-tag-clusters
+			:data-cluster-mode="tagClusterDisplay.mode"
+		>
+			<div class="archive-streak-head">
+				<h3 class="archive-insights-subhead">
+					{{ tagClusterDisplay.mode === 'bridge' ? '标签共现主题桥接（点击应用双标签交集筛选）' : '主题标签组合桥接（点击应用双标签交集筛选）' }}
+				</h3>
+				<div class="archive-streak-metrics">
+					<span class="archive-streak-chip">
+						{{ tagClusterDisplay.mode === 'bridge' ? `跨篇桥接 ${tagClusterDisplay.pairs.length} 组` : `推荐组合 ${tagClusterDisplay.pairs.length} 组` }}
+					</span>
+				</div>
+			</div>
+			<div class="archive-clusters-grid" role="list" aria-label="标签共现主题桥接列表">
+				<button
+					v-for="pair in tagClusterDisplay.pairs"
+					:key="pair.pairKey"
+					type="button"
+					role="listitem"
+					class="archive-cluster-btn"
+					:class="{ active: isTagPairSelected(selectedTags, pair.tagA, pair.tagB) }"
+					:data-tag-cluster-pair="`${pair.tagA},${pair.tagB}`"
+					:aria-pressed="isTagPairSelected(selectedTags, pair.tagA, pair.tagB)"
+					@click="applyTagPairFilter(pair.tagA, pair.tagB)"
+				>
+					<span class="archive-cluster-labels">#{{ pair.tagA }} + #{{ pair.tagB }}</span>
+					<span class="archive-cluster-meta">
+						{{ pair.pairCount }} 篇 · J={{ pair.jaccardPct }}% · 已读 {{ pair.finishedCount }} / 未读 {{ pair.unreadCount }}
+					</span>
+				</button>
+			</div>
+		</div>
 	</section>
 
 	<div v-if="listGrouped.length === 0" class="archive-empty reading-surface-soft" role="status">
@@ -2596,6 +2681,61 @@ function getArticleYear(article: ArticleProps) {
 	color: var(--c-text-2);
 }
 
+.archive-clusters-card {
+	display: flex;
+	flex-direction: column;
+	gap: 0.45rem;
+	min-width: 0;
+	padding: 0.65rem 0.75rem;
+	border: 1px solid var(--c-border);
+	border-radius: 0.7rem;
+	background-color: var(--c-bg-1);
+}
+
+.archive-clusters-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+	gap: 0.4rem;
+	min-width: 0;
+}
+
+.archive-cluster-btn {
+	display: flex;
+	flex-direction: column;
+	gap: 0.18rem;
+	min-width: 0;
+	padding: 0.42rem 0.6rem;
+	border: 1px solid var(--c-border);
+	border-radius: 0.55rem;
+	background-color: var(--c-bg-soft);
+	font-size: 0.76rem;
+	font-variant-numeric: tabular-nums;
+	color: var(--c-text-1);
+	text-align: start;
+	cursor: pointer;
+	transition: border-color 0.2s, background-color 0.2s, color 0.2s;
+
+	&:hover,
+	&.active {
+		border-color: var(--c-primary);
+		background-color: var(--c-primary-soft);
+		color: var(--c-primary);
+	}
+}
+
+.archive-cluster-labels {
+	min-width: 0;
+	overflow: hidden;
+	font-weight: 600;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.archive-cluster-meta {
+	font-size: 0.71rem;
+	color: var(--c-text-2);
+}
+
 @media (prefers-reduced-motion: reduce) {
 	.archive-insights-progress-fill {
 		transition: none;
@@ -2612,7 +2752,8 @@ function getArticleYear(article: ArticleProps) {
 
 	.archive-streak-card,
 	.archive-goal-card,
-	.archive-mastery-card {
+	.archive-mastery-card,
+	.archive-clusters-card {
 		break-inside: avoid;
 		border-color: #CCC;
 		background: #FFF;

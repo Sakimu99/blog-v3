@@ -2,6 +2,7 @@ import type { BookmarkEntry } from '~~/shared/utils/bookmarks'
 import type { ReadingHistoryEntry } from '~~/shared/utils/reading-history'
 import type { ReadingNoteEntry } from '~~/shared/utils/reading-notes'
 import type { ReadingDigestArticle } from './readingDigest'
+import type { ArticleChecklistEntry, StudyChecklistItem } from './studyChecklist'
 import { normalizeArchiveToken } from '~~/shared/utils/archive-filter'
 import { buildCanonicalArticleUrl, escapeMarkdownLinkLabel } from '~~/shared/utils/reader-prefs'
 import { computeMonthlyReadingGoalProgress, DEFAULT_MONTHLY_READING_GOAL } from '~~/shared/utils/reading-goal'
@@ -19,6 +20,7 @@ export interface ReaderKnowledgePackInput {
 	readingHistory?: readonly ReadingHistoryEntry[]
 	bookmarks?: readonly BookmarkEntry[]
 	notesEntries?: readonly ReadingNoteEntry[]
+	checklistEntries?: readonly ArticleChecklistEntry[]
 	monthlyGoal?: number
 	siteOrigin?: string
 	siteTitle?: string
@@ -35,6 +37,7 @@ export interface ReaderKnowledgePackResult {
 	categoryCount: number
 	bookmarkedCount: number
 	notedCount: number
+	checklistItemCount: number
 }
 
 const invisibleFormatRe = /[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g
@@ -121,6 +124,7 @@ export function buildReaderKnowledgePackMarkdown(
 	const readingHistory = Array.isArray(input.readingHistory) ? input.readingHistory : []
 	const bookmarks = Array.isArray(input.bookmarks) ? input.bookmarks : []
 	const notesEntries = Array.isArray(input.notesEntries) ? input.notesEntries : []
+	const checklistEntries = Array.isArray(input.checklistEntries) ? input.checklistEntries : []
 	const siteOrigin = input.siteOrigin || 'https://blog.sakimu.com'
 	const siteTitle = escapePackInline(input.siteTitle || 'Sakimu Blog', 80) || 'Sakimu Blog'
 	const nowMs = typeof input.nowMs === 'number' && Number.isFinite(input.nowMs) && input.nowMs > 0
@@ -166,7 +170,20 @@ export function buildReaderKnowledgePackMarkdown(
 		}
 	}
 
-	const curatedPaths = new Set<string>([...bookmarkedMap.keys(), ...notesMap.keys()])
+	const checklistMap = new Map<string, { title: string, items: StudyChecklistItem[] }>()
+	let checklistItemCount = 0
+	for (const entry of checklistEntries) {
+		const norm = normalizeNotePath(entry?.path)
+		const validItems = Array.isArray(entry?.items)
+			? entry.items.filter((item: StudyChecklistItem) => Boolean(item && typeof item.text === 'string' && item.text.trim()))
+			: []
+		if (norm && validItems.length > 0 && !checklistMap.has(norm)) {
+			checklistMap.set(norm, { title: entry?.title || '', items: validItems })
+			checklistItemCount += validItems.length
+		}
+	}
+
+	const curatedPaths = new Set<string>([...bookmarkedMap.keys(), ...notesMap.keys(), ...checklistMap.keys()])
 	const grouped = new Map<string, Array<{
 		path: string
 		title: string
@@ -174,12 +191,13 @@ export function buildReaderKnowledgePackMarkdown(
 		bookmarked: boolean
 		progress?: number
 		noteContent?: string
+		checklistItems?: StudyChecklistItem[]
 	}>>()
 
 	for (const path of curatedPaths) {
 		const article = articleByPath.get(path)
 		const category = normalizeArchiveToken(article?.categories?.[0]) ?? UNCLASSIFIED_CATEGORY_LABEL
-		const title = article?.title || bookmarkedMap.get(path)?.title || notesMap.get(path)?.title || path
+		const title = article?.title || bookmarkedMap.get(path)?.title || notesMap.get(path)?.title || checklistMap.get(path)?.title || path
 		const minutes = article ? resolveArticleReadingMinutes(article) : 0
 		const bucket = grouped.get(category) ?? []
 		bucket.push({
@@ -189,6 +207,7 @@ export function buildReaderKnowledgePackMarkdown(
 			bookmarked: bookmarkedMap.has(path),
 			progress: historyMap.get(path),
 			noteContent: notesMap.get(path)?.content,
+			checklistItems: checklistMap.get(path)?.items,
 		})
 		grouped.set(category, bucket)
 	}
@@ -263,6 +282,13 @@ export function buildReaderKnowledgePackMarkdown(
 					for (const nl of noteLines)
 						lines.push(`  > ${escapePackNoteLine(nl)}`)
 				}
+				if (item.checklistItems && item.checklistItems.length > 0) {
+					for (const ci of item.checklistItems) {
+						const safeText = escapePackInline(ci.text, 200)
+						if (safeText)
+							lines.push(`  - [${ci.done ? 'x' : ' '}] ${safeText}`)
+					}
+				}
 			}
 			lines.push('')
 		}
@@ -278,5 +304,6 @@ export function buildReaderKnowledgePackMarkdown(
 		categoryCount: mastery.totalCategories,
 		bookmarkedCount: bookmarkedMap.size,
 		notedCount: notesMap.size,
+		checklistItemCount,
 	}
 }

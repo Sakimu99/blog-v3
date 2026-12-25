@@ -5,6 +5,7 @@ import type { ReaderFontSize, ReaderLineHeight } from '~~/shared/utils/reader-pr
 import type { ReadingHistoryEntry } from '~~/shared/utils/reading-history'
 import type { ReadingNoteEntry } from '~~/shared/utils/reading-notes'
 import type { ArticleOutlineHeading } from '~/utils/articleOutline'
+import type { ArticleChecklistEntry } from '~/utils/studyChecklist'
 import {
 	getSafeLocalStorage,
 	isBookmarked,
@@ -51,6 +52,18 @@ import {
 } from '~/utils/articleOutline'
 import { buildArticleShareBrief } from '~/utils/articleSummaryCard'
 import { formatArticleNoteMarkdown } from '~/utils/readingNotes'
+import {
+	addChecklistItem,
+	clearChecklistForPath,
+	countChecklistProgress,
+	getChecklistForPath,
+	MAX_CHECKLIST_ITEM_CHARS,
+	MAX_CHECKLIST_ITEMS_PER_ARTICLE,
+	removeChecklistItem,
+	toggleChecklistItem,
+	tryReadStudyChecklists,
+	writeStudyChecklists,
+} from '~/utils/studyChecklist'
 
 const props = defineProps<{
 	title?: string
@@ -77,12 +90,18 @@ const historyEntries = useState<ReadingHistoryEntry[]>('reader-history', () => [
 const historySessionFallback = useState<boolean>('reader-history-session-fallback', () => false)
 const readingNotes = useState<ReadingNoteEntry[]>('reader-notes', () => [])
 const notesSessionFallback = useState<boolean>('reader-notes-session-fallback', () => false)
+const studyChecklists = useState<ArticleChecklistEntry[]>('reader-checklists', () => [])
+const checklistsSessionFallback = useState<boolean>('reader-checklists-session-fallback', () => false)
 const bookmarked = computed(() => isBookmarked(bookmarks.value, props.path))
 const savedNote = computed(() => getReadingNoteByPath(readingNotes.value, props.path))
 const hasSavedNote = computed(() => Boolean(savedNote.value?.content))
 const showNotes = ref(false)
 const noteDraft = ref('')
 const noteCharCount = computed(() => countNoteChars(noteDraft.value))
+const showChecklist = ref(false)
+const checklistDraft = ref('')
+const articleChecklistItems = computed(() => getChecklistForPath(studyChecklists.value, props.path))
+const checklistProgress = computed(() => countChecklistProgress(articleChecklistItems.value))
 const showCitation = ref(false)
 const showShortcutsHelp = ref(false)
 const shortcutsTriggerRef = useTemplateRef<HTMLButtonElement>('shortcuts-trigger')
@@ -256,6 +275,83 @@ function toggleNotesPanel() {
 		noteDraft.value = savedNote.value?.content ?? ''
 }
 
+function toggleChecklistPanel() {
+	showChecklist.value = !showChecklist.value
+}
+
+function loadLatestChecklists(storage: ReturnType<typeof getSafeLocalStorage>) {
+	let baseEntries = studyChecklists.value
+	if (!checklistsSessionFallback.value) {
+		const readResult = tryReadStudyChecklists(storage)
+		if (readResult.ok)
+			baseEntries = readResult.entries
+		else
+			checklistsSessionFallback.value = true
+	}
+	return baseEntries
+}
+
+function handleAddChecklistItem() {
+	const storage = getSafeLocalStorage()
+	const baseEntries = loadLatestChecklists(storage)
+	const next = addChecklistItem(baseEntries, {
+		path: props.path,
+		title: props.title,
+		text: checklistDraft.value,
+	})
+	if (next.limitReached) {
+		showStatus(`每篇文章最多添加 ${MAX_CHECKLIST_ITEMS_PER_ARTICLE} 项学习要点`)
+		return
+	}
+	if (next.duplicate) {
+		showStatus('该学习要点已在清单中')
+		return
+	}
+	if (!next.added) {
+		showStatus('请输入学习要点后再添加')
+		return
+	}
+	studyChecklists.value = next.entries
+	const persisted = writeStudyChecklists(next.entries, storage)
+	checklistsSessionFallback.value = !persisted
+	checklistDraft.value = ''
+	showStatus(persisted ? '已添加到本文学习清单' : '已添加（浏览器存储受限，仅本次会话有效）')
+}
+
+function handleToggleChecklistItem(itemId: string) {
+	const storage = getSafeLocalStorage()
+	const baseEntries = loadLatestChecklists(storage)
+	const next = toggleChecklistItem(baseEntries, props.path, itemId)
+	if (!next.changed)
+		return
+	studyChecklists.value = next.entries
+	const persisted = writeStudyChecklists(next.entries, storage)
+	checklistsSessionFallback.value = !persisted
+}
+
+function handleRemoveChecklistItem(itemId: string) {
+	const storage = getSafeLocalStorage()
+	const baseEntries = loadLatestChecklists(storage)
+	const next = removeChecklistItem(baseEntries, props.path, itemId)
+	if (!next.changed)
+		return
+	studyChecklists.value = next.entries
+	const persisted = writeStudyChecklists(next.entries, storage)
+	checklistsSessionFallback.value = !persisted
+	showStatus('已移除该条学习要点')
+}
+
+function handleClearChecklist() {
+	const storage = getSafeLocalStorage()
+	const baseEntries = loadLatestChecklists(storage)
+	const next = clearChecklistForPath(baseEntries, props.path)
+	studyChecklists.value = next.entries
+	const persisted = writeStudyChecklists(next.entries, storage)
+	checklistsSessionFallback.value = !persisted
+	checklistDraft.value = ''
+	showStatus(next.changed ? '已清空本文学习清单' : '清单当前为空')
+}
+
 function handleSaveNote() {
 	const storage = getSafeLocalStorage()
 	let baseEntries = readingNotes.value
@@ -324,8 +420,10 @@ watch(
 	() => props.path,
 	() => {
 		showNotes.value = false
+		showChecklist.value = false
 		showShortcutsHelp.value = false
 		noteDraft.value = savedNote.value?.content ?? ''
+		checklistDraft.value = ''
 	},
 )
 
@@ -512,6 +610,13 @@ onMounted(() => {
 		else
 			notesSessionFallback.value = true
 	}
+	if (!checklistsSessionFallback.value) {
+		const chkResult = tryReadStudyChecklists(storage)
+		if (chkResult.ok)
+			studyChecklists.value = chkResult.entries
+		else
+			checklistsSessionFallback.value = true
+	}
 	noteDraft.value = savedNote.value?.content ?? ''
 	latestProgressPct = computeCurrentScrollPct()
 	flushReadingHistory(latestProgressPct)
@@ -662,6 +767,18 @@ onBeforeUnmount(() => {
 		<button
 			type="button"
 			class="action-btn"
+			:class="{ active: showChecklist || checklistProgress.total > 0 }"
+			data-action-checklist
+			:aria-expanded="showChecklist"
+			aria-controls="article-checklist-panel"
+			@click="toggleChecklistPanel"
+		>
+			<Icon name="tabler:list-check" aria-hidden="true" />
+			<span>{{ checklistProgress.total > 0 ? `学习清单 · ${checklistProgress.done}/${checklistProgress.total}` : '学习清单' }}</span>
+		</button>
+		<button
+			type="button"
+			class="action-btn"
 			data-action-print
 			@click="handlePrint"
 		>
@@ -793,6 +910,86 @@ onBeforeUnmount(() => {
 				<span>清空笔记</span>
 			</button>
 		</div>
+	</div>
+
+	<div
+		v-if="showChecklist"
+		id="article-checklist-panel"
+		class="notes-panel checklist-panel"
+		data-checklist-panel
+	>
+		<div class="notes-header">
+			<label class="notes-label" for="article-checklist-input">
+				本文关键要点学习清单（仅存本机浏览器，将同步纳入归档知识汇总）
+			</label>
+			<span class="notes-counter" data-checklist-counter>
+				已完成 {{ checklistProgress.done }} / {{ checklistProgress.total }}（上限 {{ MAX_CHECKLIST_ITEMS_PER_ARTICLE }}）
+			</span>
+		</div>
+		<form class="checklist-form" @submit.prevent="handleAddChecklistItem">
+			<input
+				id="article-checklist-input"
+				v-model="checklistDraft"
+				type="text"
+				class="checklist-input"
+				:maxlength="MAX_CHECKLIST_ITEM_CHARS"
+				autocomplete="off"
+				spellcheck="false"
+				placeholder="添加一条可执行要点或复盘项，按回车确认…"
+				data-checklist-input
+			>
+			<button
+				type="submit"
+				class="action-btn active"
+				data-checklist-add
+				:disabled="!checklistDraft.trim() || checklistProgress.total >= MAX_CHECKLIST_ITEMS_PER_ARTICLE"
+			>
+				<span>添加要点</span>
+			</button>
+			<button
+				v-if="checklistProgress.total !== 0"
+				type="button"
+				class="action-btn"
+				data-checklist-clear
+				@click="handleClearChecklist"
+			>
+				<Icon name="tabler:trash" aria-hidden="true" />
+				<span>清空清单</span>
+			</button>
+		</form>
+		<p v-if="articleChecklistItems.length === 0" class="checklist-empty" data-checklist-empty>
+			还没有添加学习要点，记录 2–3 条实操检查项有助于后续复盘。
+		</p>
+		<ul v-else class="checklist-items" aria-label="文章学习要点清单">
+			<li
+				v-for="item in articleChecklistItems"
+				:key="item.id"
+				class="checklist-row"
+				:class="{ 'is-done': item.done }"
+				:data-checklist-item="item.id"
+				:data-checklist-done="item.done ? 'true' : 'false'"
+			>
+				<button
+					type="button"
+					class="checklist-toggle"
+					:data-checklist-toggle="item.id"
+					:aria-pressed="item.done"
+					@click="handleToggleChecklistItem(item.id)"
+				>
+					<span class="checklist-box" aria-hidden="true">{{ item.done ? '✓' : '' }}</span>
+					<span class="checklist-text">{{ item.text }}</span>
+				</button>
+				<button
+					type="button"
+					class="checklist-remove"
+					:data-checklist-delete="item.id"
+					:aria-label="`移除要点：${item.text}`"
+					@click="handleRemoveChecklistItem(item.id)"
+				>
+					移除
+				</button>
+			</li>
+		</ul>
 	</div>
 
 	<div
@@ -1016,6 +1213,113 @@ onBeforeUnmount(() => {
 	flex-wrap: wrap;
 	align-items: center;
 	gap: 0.4rem;
+}
+
+.checklist-form {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.4rem;
+	min-width: 0;
+}
+
+.checklist-input {
+	flex: 1 1 13rem;
+	min-width: 0;
+	padding: 0.35rem 0.65rem;
+	border: 1px solid var(--c-border);
+	border-radius: 0.55rem;
+	background-color: var(--c-bg-1);
+	font-size: 0.8rem;
+	color: var(--c-text-1);
+
+	&:focus-visible {
+		border-color: var(--c-primary);
+	}
+}
+
+.checklist-empty {
+	margin: 0;
+	font-size: 0.76rem;
+	color: var(--c-text-3);
+}
+
+.checklist-items {
+	display: flex;
+	flex-direction: column;
+	gap: 0.35rem;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.checklist-row {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.5rem;
+	min-width: 0;
+	padding: 0.32rem 0.5rem;
+	border: 1px solid var(--c-border);
+	border-radius: 0.5rem;
+	background-color: var(--c-bg-1);
+	font-size: 0.78rem;
+
+	&.is-done .checklist-text {
+		text-decoration: line-through;
+		color: var(--c-text-3);
+	}
+}
+
+.checklist-toggle {
+	display: inline-flex;
+	flex: 1 1 auto;
+	align-items: center;
+	gap: 0.45rem;
+	min-width: 0;
+	padding: 0;
+	border: 0;
+	background: transparent;
+	font-size: inherit;
+	color: var(--c-text-1);
+	text-align: start;
+	cursor: pointer;
+}
+
+.checklist-box {
+	display: inline-flex;
+	flex-shrink: 0;
+	align-items: center;
+	justify-content: center;
+	width: 1rem;
+	height: 1rem;
+	border: 1px solid var(--c-border);
+	border-radius: 0.25rem;
+	background-color: var(--c-bg-soft);
+	font-size: 0.7rem;
+	font-weight: 700;
+	color: var(--c-primary);
+}
+
+.checklist-text {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.checklist-remove {
+	flex-shrink: 0;
+	padding: 0.14rem 0.45rem;
+	border: 1px solid var(--c-border);
+	border-radius: 999px;
+	background-color: transparent;
+	font-size: 0.72rem;
+	color: var(--c-text-3);
+	cursor: pointer;
+
+	&:hover {
+		border-color: var(--c-primary);
+		color: var(--c-primary);
+	}
 }
 
 .shortcuts-backdrop {

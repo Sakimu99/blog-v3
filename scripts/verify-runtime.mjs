@@ -938,6 +938,20 @@ async function main() {
 			await page.click('.article-actions button[data-action-notes]')
 			await page.locator('[data-notes-panel]').waitFor({ state: 'detached', timeout: 3000 })
 
+			// Local key-takeaways study checklist E2E: add -> toggle done -> persist in localStorage (0 SQLite WASM)
+			await page.click('.article-actions button[data-action-checklist]')
+			await page.locator('[data-checklist-panel]').waitFor({ state: 'visible', timeout: 3000 })
+			await page.fill('[data-checklist-input]', '复核 Giscus <b>配置</b>')
+			await page.click('[data-checklist-add]')
+			await page.locator('[data-checklist-item]').first().waitFor({ state: 'visible', timeout: 3000 })
+			await page.locator('[data-checklist-toggle]').first().click()
+			const chkBtnText = (await page.locator('.article-actions button[data-action-checklist]').textContent())?.trim() || ''
+			const chkStored = await page.evaluate(() => localStorage.getItem('sakimu.reader.checklist.v1') || '')
+			if (!chkBtnText.includes('1/1') || !chkStored.includes('/2026/10005-blog-giscus-comment'))
+				failures.push(`ArticleActions checklist add/toggle failed: btn="${chkBtnText}" stored="${chkStored}"`)
+			await page.click('.article-actions button[data-action-checklist]')
+			await page.locator('[data-checklist-panel]').waitFor({ state: 'detached', timeout: 3000 })
+
 			// One-click copy share brief E2E (with saved R71 study note excerpt, HTML-escaped)
 			await page.click('.article-actions button[data-action-copy-brief]')
 			await page.waitForTimeout(100)
@@ -1100,6 +1114,27 @@ async function main() {
 					failures.push(`/archive category mastery click-to-filter aria-pressed failed: got "${pressedAfterClick}"`)
 			}
 
+			// Tag co-occurrence / topic-bridge explorer inside #archive-insights-panel (click applies ?tag=tagA,tagB)
+			const clusterBtnCount = await page.locator('[data-insights-tag-clusters] [data-tag-cluster-pair]').count()
+			if (clusterBtnCount < 1) {
+				failures.push(`/archive tag-clusters explorer expected >= 1 bridge button, got ${clusterBtnCount}`)
+			}
+			else {
+				const firstClusterBtn = page.locator('[data-insights-tag-clusters] [data-tag-cluster-pair]').first()
+				const expectedPair = (await firstClusterBtn.getAttribute('data-tag-cluster-pair')) || ''
+				await firstClusterBtn.click()
+				await page.waitForFunction(
+					pair => new URL(window.location.href).searchParams.get('tag') === pair,
+					expectedPair,
+					{ timeout: 5000 },
+				)
+				const clusterPressed = await firstClusterBtn.getAttribute('aria-pressed')
+				await firstClusterBtn.click()
+				await page.waitForFunction(() => !new URL(window.location.href).searchParams.has('tag'), undefined, { timeout: 5000 })
+				if (clusterPressed !== 'true')
+					failures.push(`/archive tag-cluster click did not sync aria-pressed: pair="${expectedPair}" pressed="${clusterPressed}"`)
+			}
+
 			// Unified Reader Knowledge Pack Markdown copy & download inside #archive-insights-panel (0 SQLite WASM)
 			await page.click('[data-knowledge-pack-copy]')
 			await page.waitForTimeout(100)
@@ -1113,7 +1148,9 @@ async function main() {
 				|| !kpClip.includes('## 2. 分类掌握度与剩余时长矩阵')
 				|| !kpClip.includes('## 3. 收藏文章与学习笔记')
 				|| !kpClip.includes('&lt;script&gt;safe&lt;/script&gt;')
+				|| !kpClip.includes('- [x] 复核 Giscus &lt;b&gt;配置&lt;/b&gt;')
 				|| kpClip.includes('<script>')
+				|| kpClip.includes('<b>')
 				|| !kpCopyStatus.includes('已复制知识汇总 Markdown')
 				|| !kpDlStatus.includes('sakimu-knowledge-pack.md')
 			) {
@@ -1213,6 +1250,12 @@ async function main() {
 			const notesBtnAfterArchiveDelete = (await page.locator('.article-actions button[data-action-notes]').textContent())?.trim() || ''
 			if (notesBtnAfterArchiveDelete !== '笔记')
 				failures.push(`ArticleActions notes state did not sync after /archive notebook delete: btn="${notesBtnAfterArchiveDelete}"`)
+			await page.click('.article-actions button[data-action-checklist]')
+			await page.locator('[data-checklist-panel]').waitFor({ state: 'visible', timeout: 3000 })
+			await page.click('[data-checklist-clear]')
+			await page.locator('[data-checklist-empty]').waitFor({ state: 'visible', timeout: 3000 })
+			await page.click('.article-actions button[data-action-checklist]')
+			await page.locator('[data-checklist-panel]').waitFor({ state: 'detached', timeout: 3000 })
 			// Copy share brief without note after note deletion
 			await page.click('.article-actions button[data-action-copy-brief]')
 			await page.waitForTimeout(100)
