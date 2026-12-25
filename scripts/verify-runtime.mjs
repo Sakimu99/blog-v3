@@ -1100,6 +1100,26 @@ async function main() {
 					failures.push(`/archive category mastery click-to-filter aria-pressed failed: got "${pressedAfterClick}"`)
 			}
 
+			// Unified Reader Knowledge Pack Markdown copy & download inside #archive-insights-panel (0 SQLite WASM)
+			await page.click('[data-knowledge-pack-copy]')
+			await page.waitForTimeout(100)
+			const kpClip = await page.evaluate(() => navigator.clipboard.readText())
+			const kpCopyStatus = (await page.locator('[data-knowledge-pack-status]').textContent())?.trim() || ''
+			await page.click('[data-knowledge-pack-download]')
+			const kpDlStatus = (await page.locator('[data-knowledge-pack-status]').textContent())?.trim() || ''
+			if (
+				!kpClip.includes('个人阅读知识汇总')
+				|| !kpClip.includes('## 1. 月度目标与近 28 天阅读节律')
+				|| !kpClip.includes('## 2. 分类掌握度与剩余时长矩阵')
+				|| !kpClip.includes('## 3. 收藏文章与学习笔记')
+				|| !kpClip.includes('&lt;script&gt;safe&lt;/script&gt;')
+				|| kpClip.includes('<script>')
+				|| !kpCopyStatus.includes('已复制知识汇总 Markdown')
+				|| !kpDlStatus.includes('sakimu-knowledge-pack.md')
+			) {
+				failures.push(`/archive knowledge pack export failed: copy="${kpCopyStatus}" dl="${kpDlStatus}" clip="${kpClip.slice(0, 120)}"`)
+			}
+
 			await page.click('[data-insights-close]')
 			await page.locator('[data-insights-panel]').waitFor({ state: 'detached', timeout: 3000 })
 			const restoredFontPref = await page.evaluate(() => localStorage.getItem('sakimu.reader.fontSize'))
@@ -1292,6 +1312,13 @@ async function main() {
 			const olderHref = await page.locator('nav.surround-post[aria-label="文章上下篇导航"] a.surround-link[href]').first().getAttribute('href')
 			if (olderHref !== '/2026/10004-weixin-hermes-bot')
 				failures.push(`PostSurround deterministic older link failed on 10005: got "${olderHref}"`)
+
+			// Article Category Learning-Path Progression bar E2E (0 SQLite WASM, archive deep link & next-unread)
+			const progVisible = await page.locator('[data-category-progression]').isVisible()
+			const progStats = (await page.locator('[data-progression-stats]').textContent())?.trim() || ''
+			const progArchiveHref = await page.locator('[data-progression-archive-link]').getAttribute('href')
+			if (!progVisible || !progStats.includes('已完读') || !progArchiveHref?.startsWith('/archive'))
+				failures.push(`PostCategoryProgression E2E failed on 10005: visible=${progVisible} stats="${progStats}" href="${progArchiveHref}"`)
 			const toggleBtn = page.locator('.z-codeblock button.toggle-btn').first()
 			const toggleType = await toggleBtn.getAttribute('type')
 			const expandedBefore = await toggleBtn.getAttribute('aria-expanded')
@@ -1331,7 +1358,7 @@ async function main() {
 
 			await page.emulateMedia({ media: 'print' })
 			const printCheck = await page.evaluate(() => {
-				const hidden = ['.site-scene', '#blog-sidebar', '#blog-aside', '#blog-panel', '.skip-link', '.blog-footer', '.z-comment', '.reading-progress', '.article-actions', '.heading-copy-btn', '.related-posts', '.surround-post']
+				const hidden = ['.site-scene', '#blog-sidebar', '#blog-aside', '#blog-panel', '.skip-link', '.blog-footer', '.z-comment', '.reading-progress', '.article-actions', '.heading-copy-btn', '.category-progression', '.related-posts', '.surround-post']
 				const visibleSelectors = hidden.filter((sel) => {
 					const el = document.querySelector(sel)
 					return el && getComputedStyle(el).display !== 'none'

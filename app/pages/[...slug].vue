@@ -154,6 +154,7 @@ if (import.meta.dev) {
 	</div>
 
 	<PostFooter v-bind="post" />
+	<PostCategoryProgression v-if="post.path" :current-path="post.path" />
 	<PostRelatedPosts :current-path="post.path" :categories="post.categories" :tags="post.tags" />
 	<PostSurround />
 	<PostComment />

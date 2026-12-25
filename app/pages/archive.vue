@@ -63,6 +63,9 @@ import {
 	computeCategoryMasteryMatrix,
 } from '~/utils/categoryMastery'
 import {
+	buildReaderKnowledgePackMarkdown,
+} from '~/utils/knowledgePack'
+import {
 	ARCHIVE_DURATION_OPTIONS,
 	ARCHIVE_READING_STATE_OPTIONS,
 	buildReadingListMarkdown,
@@ -145,9 +148,11 @@ const showNextReadingPanel = ref(false)
 const heatmapNowMs = ref<number>(Date.now())
 const notebookQuery = ref('')
 const notebookStatus = ref('')
+const knowledgePackStatus = ref('')
 let backupTimer: ReturnType<typeof setTimeout> | undefined
 let digestTimer: ReturnType<typeof setTimeout> | undefined
 let notebookTimer: ReturnType<typeof setTimeout> | undefined
+let knowledgePackTimer: ReturnType<typeof setTimeout> | undefined
 const activeBlobUrls = new Set<string>()
 const activeBlobTimers = new Set<ReturnType<typeof setTimeout>>()
 
@@ -420,6 +425,68 @@ function toggleInsightsPanel() {
 	showInsightsPanel.value = !showInsightsPanel.value
 }
 
+function setKnowledgePackStatus(message: string) {
+	knowledgePackStatus.value = message
+	if (knowledgePackTimer !== undefined)
+		clearTimeout(knowledgePackTimer)
+	knowledgePackTimer = setTimeout(() => {
+		knowledgePackStatus.value = ''
+		knowledgePackTimer = undefined
+	}, 4000)
+}
+
+function buildCurrentKnowledgePack() {
+	return buildReaderKnowledgePackMarkdown({
+		articles: listSorted.value,
+		readingHistory: historyEntries.value,
+		bookmarks: bookmarks.value,
+		notesEntries: readingNotes.value,
+		monthlyGoal: monthlyGoal.value,
+		siteOrigin: appConfig.url,
+		siteTitle: appConfig.title,
+		nowMs: Date.now(),
+	})
+}
+
+async function handleCopyKnowledgePack() {
+	const pack = buildCurrentKnowledgePack()
+	const ok = await copyBackupText(pack.markdown)
+	setKnowledgePackStatus(
+		ok
+			? `已复制知识汇总 Markdown（${pack.categoryCount} 分类 · ${pack.bookmarkedCount} 藏 / ${pack.notedCount} 记）`
+			: '剪贴板不可用，请点击「导出知识汇总 (.md)」直接下载文件',
+	)
+}
+
+function handleDownloadKnowledgePack() {
+	if (typeof document === 'undefined' || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
+		setKnowledgePackStatus('当前浏览器环境不支持本地文件下载')
+		return
+	}
+	const pack = buildCurrentKnowledgePack()
+	const blob = new Blob([pack.markdown], { type: 'text/markdown;charset=utf-8' })
+	const objectUrl = URL.createObjectURL(blob)
+	activeBlobUrls.add(objectUrl)
+	try {
+		const anchor = document.createElement('a')
+		anchor.href = objectUrl
+		anchor.download = pack.filename
+		anchor.style.display = 'none'
+		document.body.appendChild(anchor)
+		anchor.click()
+		anchor.remove()
+	}
+	finally {
+		const timer = setTimeout(() => {
+			URL.revokeObjectURL(objectUrl)
+			activeBlobUrls.delete(objectUrl)
+			activeBlobTimers.delete(timer)
+		}, 1000)
+		activeBlobTimers.add(timer)
+	}
+	setKnowledgePackStatus(`已导出 ${pack.filename}（${pack.categoryCount} 分类 · ${pack.notedCount} 记）`)
+}
+
 function toggleNextReadingPanel() {
 	showNextReadingPanel.value = !showNextReadingPanel.value
 }
@@ -672,6 +739,10 @@ onBeforeUnmount(() => {
 	if (notebookTimer !== undefined) {
 		clearTimeout(notebookTimer)
 		notebookTimer = undefined
+	}
+	if (knowledgePackTimer !== undefined) {
+		clearTimeout(knowledgePackTimer)
+		knowledgePackTimer = undefined
 	}
 	for (const timer of activeBlobTimers)
 		clearTimeout(timer)
@@ -1324,15 +1395,42 @@ function getArticleYear(article: ArticleProps) {
 					{{ hasActiveFilters ? `当前筛选 · ${archiveInsights.totalArticles} 篇` : `全站统计 · ${archiveInsights.totalArticles} 篇` }}
 				</span>
 			</div>
-			<button
-				type="button"
-				class="archive-history-clear archive-insights-close"
-				data-insights-close
-				@click="showInsightsPanel = false"
-			>
-				收起
-			</button>
+			<div class="archive-insights-actions">
+				<button
+					type="button"
+					class="archive-history-clear archive-insights-export"
+					data-knowledge-pack-copy
+					@click="handleCopyKnowledgePack"
+				>
+					复制知识汇总
+				</button>
+				<button
+					type="button"
+					class="archive-history-clear archive-insights-export"
+					data-knowledge-pack-download
+					@click="handleDownloadKnowledgePack"
+				>
+					导出知识汇总 (.md)
+				</button>
+				<button
+					type="button"
+					class="archive-history-clear archive-insights-close"
+					data-insights-close
+					@click="showInsightsPanel = false"
+				>
+					收起
+				</button>
+			</div>
 		</div>
+		<p
+			v-if="knowledgePackStatus"
+			class="archive-backup-status"
+			role="status"
+			aria-live="polite"
+			data-knowledge-pack-status
+		>
+			{{ knowledgePackStatus }}
+		</p>
 
 		<div class="archive-insights-kpis">
 			<div class="archive-insights-kpi">
@@ -2528,9 +2626,17 @@ function getArticleYear(article: ArticleProps) {
 	}
 
 	.archive-goal-controls,
+	.archive-insights-actions,
 	.archive-insights-close {
 		display: none;
 	}
+}
+
+.archive-insights-actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.35rem;
 }
 
 .archive-history-strip {
