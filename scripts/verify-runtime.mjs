@@ -938,6 +938,21 @@ async function main() {
 			await page.click('.article-actions button[data-action-notes]')
 			await page.locator('[data-notes-panel]').waitFor({ state: 'detached', timeout: 3000 })
 
+			// One-click copy share brief E2E (with saved R71 study note excerpt, HTML-escaped)
+			await page.click('.article-actions button[data-action-copy-brief]')
+			await page.waitForTimeout(100)
+			const briefWithNote = await page.evaluate(() => navigator.clipboard.readText())
+			const briefWithNoteStatus = (await page.locator('.article-actions [role="status"][aria-live="polite"]').textContent())?.trim() || ''
+			if (
+				!briefWithNote.includes('全文链接：https://blog.sakimu.com/2026/10005-blog-giscus-comment')
+				|| !briefWithNote.includes('笔记摘录：')
+				|| !briefWithNote.includes('&lt;script&gt;safe&lt;/script&gt;')
+				|| briefWithNote.includes('<script>')
+				|| !briefWithNoteStatus.includes('已复制分享摘要（含笔记摘录）')
+			) {
+				failures.push(`ArticleActions copy share brief (with note) failed: status="${briefWithNoteStatus}" clip="${briefWithNote.slice(0, 120)}"`)
+			}
+
 			// Local reading bookmarks + history + fontSize backup/restore E2E on /archive (0 SQLite WASM)
 			let bookmarkWasmHits = 0
 			const onBookmarkReq = (req) => {
@@ -1040,6 +1055,51 @@ async function main() {
 			) {
 				failures.push(`/archive heatmap restored sync mismatch: ${JSON.stringify(heatmapRestoredState)}`)
 			}
+
+			// Category mastery & remaining reading-time matrix inside #archive-insights-panel + click-to-filter E2E
+			const masteryMatrixInfo = await page.evaluate(() => {
+				const rows = Array.from(document.querySelectorAll('[data-insights-category-matrix] [data-mastery-category]'))
+				const totalFromRows = rows.reduce((sum, el) => sum + Number(el.getAttribute('data-mastery-total') || '0'), 0)
+				const filterableFirst = document.querySelector('[data-insights-category-matrix] button[data-mastery-category]')
+				return {
+					rowCount: rows.length,
+					totalFromRows,
+					archiveCount: document.querySelectorAll('.archive-list .article-item').length,
+					firstCat: filterableFirst?.getAttribute('data-mastery-category') ?? '',
+					firstTotal: Number(filterableFirst?.getAttribute('data-mastery-total') || '0'),
+				}
+			})
+			if (
+				masteryMatrixInfo.rowCount < 1
+				|| masteryMatrixInfo.totalFromRows !== masteryMatrixInfo.archiveCount
+				|| !masteryMatrixInfo.firstCat
+				|| masteryMatrixInfo.firstTotal < 1
+			) {
+				failures.push(`/archive category mastery matrix conservation mismatch: ${JSON.stringify(masteryMatrixInfo)}`)
+			}
+			else {
+				const firstCatBtn = page.locator('[data-insights-category-matrix] button[data-mastery-category]').first()
+				await firstCatBtn.click()
+				await page.waitForFunction(
+					({ expectedCount }) =>
+						window.location.search.includes('category=')
+						&& document.querySelectorAll('.archive-list .article-item').length === expectedCount,
+					{ expectedCount: masteryMatrixInfo.firstTotal },
+					{ timeout: 5000 },
+				)
+				const pressedAfterClick = await firstCatBtn.getAttribute('aria-pressed')
+				await firstCatBtn.click()
+				await page.waitForFunction(
+					({ expectedAll }) =>
+						!window.location.search.includes('category=')
+						&& document.querySelectorAll('.archive-list .article-item').length === expectedAll,
+					{ expectedAll: masteryMatrixInfo.archiveCount },
+					{ timeout: 5000 },
+				)
+				if (pressedAfterClick !== 'true')
+					failures.push(`/archive category mastery click-to-filter aria-pressed failed: got "${pressedAfterClick}"`)
+			}
+
 			await page.click('[data-insights-close]')
 			await page.locator('[data-insights-panel]').waitFor({ state: 'detached', timeout: 3000 })
 			const restoredFontPref = await page.evaluate(() => localStorage.getItem('sakimu.reader.fontSize'))
@@ -1133,6 +1193,13 @@ async function main() {
 			const notesBtnAfterArchiveDelete = (await page.locator('.article-actions button[data-action-notes]').textContent())?.trim() || ''
 			if (notesBtnAfterArchiveDelete !== '笔记')
 				failures.push(`ArticleActions notes state did not sync after /archive notebook delete: btn="${notesBtnAfterArchiveDelete}"`)
+			// Copy share brief without note after note deletion
+			await page.click('.article-actions button[data-action-copy-brief]')
+			await page.waitForTimeout(100)
+			const briefNoNote = await page.evaluate(() => navigator.clipboard.readText())
+			const briefNoNoteStatus = (await page.locator('.article-actions [role="status"][aria-live="polite"]').textContent())?.trim() || ''
+			if (briefNoNote.includes('笔记摘录：') || !briefNoNote.includes('全文链接：') || briefNoNoteStatus !== '已复制分享摘要')
+				failures.push(`ArticleActions copy share brief (without note) failed: status="${briefNoNoteStatus}" clip="${briefNoNote.slice(0, 120)}"`)
 			await page.click('.article-actions button[data-action-bookmark]')
 			const bmPressedAfter = await page.locator('.article-actions button[data-action-bookmark]').getAttribute('aria-pressed')
 

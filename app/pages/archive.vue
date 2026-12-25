@@ -60,6 +60,9 @@ import {
 	toggleArchiveTagSelection,
 } from '~/utils/archiveTags'
 import {
+	computeCategoryMasteryMatrix,
+} from '~/utils/categoryMastery'
+import {
 	ARCHIVE_DURATION_OPTIONS,
 	ARCHIVE_READING_STATE_OPTIONS,
 	buildReadingListMarkdown,
@@ -230,6 +233,12 @@ const listFiltered = computed(() => {
 const archiveInsights = computed(() => computeArchiveInsights(listFiltered.value, {
 	bookmarks: bookmarks.value,
 	readingHistory: historyEntries.value,
+	notesEntries: readingNotes.value,
+}))
+
+const categoryMastery = computed(() => computeCategoryMasteryMatrix(listSorted.value, {
+	readingHistory: historyEntries.value,
+	bookmarks: bookmarks.value,
 	notesEntries: readingNotes.value,
 }))
 
@@ -1510,6 +1519,65 @@ function getArticleYear(article: ArticleProps) {
 				</div>
 			</div>
 		</div>
+
+		<div v-if="categoryMastery.rows.length > 0" class="archive-mastery-card" data-insights-category-matrix>
+			<div class="archive-streak-head">
+				<h3 class="archive-insights-subhead">
+					分类掌握度与剩余时长（点击分类筛选）
+				</h3>
+				<div class="archive-streak-metrics">
+					<span class="archive-streak-chip" data-mastery-summary>
+						{{ categoryMastery.totalCategories }} 分类 · 完读率 {{ categoryMastery.overallMasteryPct }}% · 剩余约 {{ categoryMastery.remainingMinutes }} 分钟
+					</span>
+				</div>
+			</div>
+			<div class="archive-mastery-list" role="list" aria-label="各分类阅读掌握度矩阵">
+				<template v-for="row in categoryMastery.rows" :key="row.category">
+					<button
+						v-if="row.filterable"
+						type="button"
+						role="listitem"
+						class="archive-mastery-row is-filterable"
+						:class="{ active: category === row.category }"
+						:data-mastery-category="row.category"
+						:data-mastery-total="row.totalArticles"
+						:data-mastery-pct="row.masteryPct"
+						:aria-pressed="category === row.category"
+						@click="toggleCategory(row.category)"
+					>
+						<span class="archive-mastery-name">{{ row.category }}</span>
+						<span class="archive-insights-bar-track archive-mastery-track" aria-hidden="true">
+							<span class="archive-insights-bar-fill" :style="{ width: `${row.masteryPct}%` }" />
+						</span>
+						<span class="archive-mastery-metrics">
+							<span>{{ row.finishedArticles }}/{{ row.totalArticles }} 完读 ({{ row.masteryPct }}%)</span>
+							<span v-if="row.inProgressArticles > 0">· 在读 {{ row.inProgressArticles }}</span>
+							<span>· 剩 {{ row.remainingMinutes }}/{{ row.totalMinutes }} 分</span>
+							<span v-if="row.bookmarkedArticles > 0 || row.notedArticles > 0">· {{ row.bookmarkedArticles }}藏/{{ row.notedArticles }}记</span>
+						</span>
+					</button>
+					<div
+						v-else
+						role="listitem"
+						class="archive-mastery-row"
+						:data-mastery-category="row.category"
+						:data-mastery-total="row.totalArticles"
+						:data-mastery-pct="row.masteryPct"
+					>
+						<span class="archive-mastery-name">{{ row.category }}</span>
+						<span class="archive-insights-bar-track archive-mastery-track" aria-hidden="true">
+							<span class="archive-insights-bar-fill" :style="{ width: `${row.masteryPct}%` }" />
+						</span>
+						<span class="archive-mastery-metrics">
+							<span>{{ row.finishedArticles }}/{{ row.totalArticles }} 完读 ({{ row.masteryPct }}%)</span>
+							<span v-if="row.inProgressArticles > 0">· 在读 {{ row.inProgressArticles }}</span>
+							<span>· 剩 {{ row.remainingMinutes }}/{{ row.totalMinutes }} 分</span>
+							<span v-if="row.bookmarkedArticles > 0 || row.notedArticles > 0">· {{ row.bookmarkedArticles }}藏/{{ row.notedArticles }}记</span>
+						</span>
+					</div>
+				</template>
+			</div>
+		</div>
 	</section>
 
 	<div v-if="listGrouped.length === 0" class="archive-empty reading-surface-soft" role="status">
@@ -2358,6 +2426,78 @@ function getArticleYear(article: ArticleProps) {
 	color: var(--c-text-2);
 }
 
+.archive-mastery-card {
+	display: flex;
+	flex-direction: column;
+	gap: 0.5rem;
+	min-width: 0;
+	padding: 0.65rem 0.75rem;
+	border: 1px solid var(--c-border);
+	border-radius: 0.7rem;
+	background-color: var(--c-bg-1);
+}
+
+.archive-mastery-list {
+	display: flex;
+	flex-direction: column;
+	gap: 0.35rem;
+	min-width: 0;
+}
+
+.archive-mastery-row {
+	display: grid;
+	grid-template-columns: minmax(4.5rem, 7.5rem) minmax(3.5rem, 1fr) auto;
+	align-items: center;
+	gap: 0.45rem 0.6rem;
+	width: 100%;
+	min-width: 0;
+	padding: 0.38rem 0.55rem;
+	border: 1px solid var(--c-border);
+	border-radius: 0.55rem;
+	background-color: var(--c-bg-soft);
+	font-size: 0.76rem;
+	font-variant-numeric: tabular-nums;
+	color: var(--c-text-1);
+	text-align: start;
+
+	&.is-filterable {
+		cursor: pointer;
+		transition: border-color 0.2s, background-color 0.2s, color 0.2s;
+
+		&:hover,
+		&.active {
+			border-color: var(--c-primary);
+			background-color: var(--c-primary-soft);
+			color: var(--c-primary);
+		}
+	}
+
+	@media (max-width: $breakpoint-mobile) {
+		grid-template-columns: minmax(0, 1fr);
+		gap: 0.25rem;
+	}
+}
+
+.archive-mastery-name {
+	min-width: 0;
+	overflow: hidden;
+	font-weight: 600;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.archive-mastery-track {
+	min-width: 3rem;
+}
+
+.archive-mastery-metrics {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.25rem;
+	font-size: 0.72rem;
+	color: var(--c-text-2);
+}
+
 @media (prefers-reduced-motion: reduce) {
 	.archive-insights-progress-fill {
 		transition: none;
@@ -2373,14 +2513,16 @@ function getArticleYear(article: ArticleProps) {
 	}
 
 	.archive-streak-card,
-	.archive-goal-card {
+	.archive-goal-card,
+	.archive-mastery-card {
 		break-inside: avoid;
 		border-color: #CCC;
 		background: #FFF;
 	}
 
 	.archive-heatmap-cell,
-	.archive-heatmap-swatch {
+	.archive-heatmap-swatch,
+	.archive-insights-bar-fill {
 		print-color-adjust: exact;
 		-webkit-print-color-adjust: exact;
 	}

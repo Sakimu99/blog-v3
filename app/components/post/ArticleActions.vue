@@ -49,13 +49,18 @@ import {
 	flattenArticleHeadings,
 	MIN_OUTLINE_HEADINGS,
 } from '~/utils/articleOutline'
+import { buildArticleShareBrief } from '~/utils/articleSummaryCard'
 import { formatArticleNoteMarkdown } from '~/utils/readingNotes'
 
 const props = defineProps<{
 	title?: string
+	description?: string
 	path?: string
 	date?: string
 	author?: string
+	readingMinutes?: number
+	tags?: readonly string[]
+	categories?: readonly string[]
 	tocLinks?: readonly ArticleOutlineHeading[]
 }>()
 
@@ -197,6 +202,30 @@ async function handleCopyMarkdown() {
 	const citation = buildMarkdownCitation(props.title || '', props.path || '/', appConfig.url)
 	const ok = await copyText(citation)
 	showStatus(ok ? '已复制 Markdown 引用' : '复制失败，请稍后重试')
+}
+
+async function handleCopyShareBrief() {
+	const brief = buildArticleShareBrief(
+		{
+			title: props.title,
+			description: props.description,
+			path: props.path || '/',
+			readingMinutes: props.readingMinutes,
+			tags: props.tags,
+			categories: props.categories,
+			siteOrigin: appConfig.url,
+			siteTitle: appConfig.title,
+		},
+		{
+			noteExcerpt: savedNote.value?.content || noteDraft.value,
+		},
+	)
+	const ok = await copyText(brief.text)
+	showStatus(
+		ok
+			? (brief.hasNoteExcerpt ? '已复制分享摘要（含笔记摘录）' : '已复制分享摘要')
+			: '复制失败，请稍后重试',
+	)
 }
 
 async function handleCopyOutline() {
@@ -577,6 +606,15 @@ onBeforeUnmount(() => {
 		>
 			<Icon name="tabler:link" aria-hidden="true" />
 			<span>复制链接</span>
+		</button>
+		<button
+			type="button"
+			class="action-btn"
+			data-action-copy-brief
+			@click="handleCopyShareBrief"
+		>
+			<Icon name="tabler:share-3" aria-hidden="true" />
+			<span>复制分享</span>
 		</button>
 		<button
 			type="button"

@@ -134,9 +134,13 @@ if (import.meta.dev) {
 		<PostHeader v-bind="post" />
 		<PostArticleActions
 			:title="post.title"
+			:description="post.description"
 			:path="post.path"
 			:date="post.date"
 			:author="post.author"
+			:reading-minutes="articleReadingMinutes"
+			:tags="post.tags"
+			:categories="post.categories"
 			:toc-links="post.body.toc?.links"
 		/>
 		<PostExcerpt v-if="excerpt" :excerpt />
